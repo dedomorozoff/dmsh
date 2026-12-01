@@ -11,6 +11,26 @@ import (
 	"github.com/dedomorozoff/dmsh/internal/llm"
 )
 
+func TestWriteAndEditFileSpecs(t *testing.T) {
+	w := WriteFileSpec()
+	if w.Name != NameWriteFile || w.Type != "function" || w.Description == "" {
+		t.Fatalf("WriteFileSpec = %+v", w)
+	}
+	if _, ok := w.Parameters["properties"].(map[string]any)["content"]; !ok {
+		t.Fatalf("WriteFileSpec missing content property: %+v", w.Parameters)
+	}
+	e := EditFileSpec()
+	if e.Name != NameEditFile || e.Description == "" {
+		t.Fatalf("EditFileSpec = %+v", e)
+	}
+	props := e.Parameters["properties"].(map[string]any)
+	for _, key := range []string{"path", "find", "replace"} {
+		if _, ok := props[key]; !ok {
+			t.Fatalf("EditFileSpec missing %q: %+v", key, props)
+		}
+	}
+}
+
 func TestNewRegistrySpecs(t *testing.T) {
 	r := NewRegistry()
 	specs := r.Specs()

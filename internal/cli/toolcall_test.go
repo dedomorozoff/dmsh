@@ -304,11 +304,11 @@ func TestRegisterOptionalToolsAddsSessionTools(t *testing.T) {
 			t.Fatalf("tool %q must be registered", name)
 		}
 	}
-	names := make([]string, 0, 8)
+	names := make([]string, 0, 10)
 	for _, spec := range s.tools.Specs() {
 		names = append(names, spec.Name)
 	}
-	want := []string{tools.NameReadFile, tools.NameListDir, tools.NameSystemInfo, tools.NameRunCommand, tools.NameAsk, tools.NameWebSearch, tools.NameTodo}
+	want := []string{tools.NameReadFile, tools.NameListDir, tools.NameSystemInfo, tools.NameRunCommand, tools.NameWriteFile, tools.NameEditFile, tools.NameApplyPatch, tools.NameAsk, tools.NameWebSearch, tools.NameTodo}
 	if len(names) != len(want) {
 		t.Fatalf("tools = %v, want %v", names, want)
 	}

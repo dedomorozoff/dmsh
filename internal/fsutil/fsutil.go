@@ -32,6 +32,51 @@ func WritePrivate(path string, data []byte) error {
 	return nil
 }
 
+// WriteAtomic пишет файл атомарно через временный файл в том же каталоге.
+// perm применяется к итоговому файлу (на Windows — best-effort).
+func WriteAtomic(path string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, dirPerm); err != nil {
+		return fmt.Errorf("create dir %s: %w", dir, err)
+	}
+	tmp, err := os.CreateTemp(dir, ".dmsh-tmp-*")
+	if err != nil {
+		return fmt.Errorf("create temp for %s: %w", path, err)
+	}
+	tmpName := tmp.Name()
+	cleanup := func() { _ = os.Remove(tmpName) }
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return fmt.Errorf("write temp %s: %w", tmpName, err)
+	}
+	if err := tmp.Close(); err != nil {
+		cleanup()
+		return fmt.Errorf("close temp %s: %w", tmpName, err)
+	}
+	_ = os.Chmod(tmpName, perm)
+	if err := replaceFile(tmpName, path); err != nil {
+		cleanup()
+		return fmt.Errorf("replace %s: %w", path, err)
+	}
+	return nil
+}
+
+func replaceFile(src, dst string) error {
+	err := os.Rename(src, dst)
+	if err == nil {
+		return nil
+	}
+	// Windows refuses to rename over an existing file.
+	if _, statErr := os.Stat(dst); statErr == nil {
+		if remErr := os.Remove(dst); remErr != nil {
+			return remErr
+		}
+		return os.Rename(src, dst)
+	}
+	return err
+}
+
 // AppendPrivate открывает файл на дозапись, создавая его с правами 0600.
 func AppendPrivate(path string) (*os.File, error) {
 	dir := filepath.Dir(path)

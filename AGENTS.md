@@ -85,9 +85,14 @@
 - Default mode should remain safe (`dry-run` unless explicitly changed).
 - Extend denylist/suspicious patterns conservatively with tests.
 - `run_command` tool calls must reuse `policy.Evaluate` + allowlist +
-  confirmation + audit log. In `dry-run` they are refused, and commands
-  needing confirmation are refused when no input reader is attached (TUI),
-  so the model returns them as JSON instead.
+  confirmation + audit log. In `dry-run` they are refused. The policy derives
+  a risk floor from the command itself; a model-supplied `risk_level` may only
+  raise it. In the TUI a confirmation or question suspends the tool loop and
+  opens a modal through `toolApprover` (`Program.Send` → `toolApprovalMsg` →
+  reply channel), so the loop resumes with the user's answer. Without a dialog
+  (no input reader and no approver) the call is refused and the model returns
+  the command as JSON instead.
+- `write_file`/`edit_file`/`apply_patch` are session-owned side effects (schemas in `internal/tools`, implementation in `internal/cli/fileedit.go`): sandboxed to `Registry.Restrict` roots, `.git` and symlink refusal, atomic writes, exact-match edit, diff shown for confirmation, same policy/audit, refused in dry-run and help mode, reversible in-memory undo (`/undo`).
 - In help mode `run_command` must be absent from the schemas
   (`tools.SpecsWithout`), not merely refused at call time: a tool the model
   can see will be called. `runCommandAllowed` re-checks the mode anyway,
@@ -95,8 +100,9 @@
 - Terminal mode bypasses the LLM entirely and is the user's own shell; it
   is entered deliberately (Shift+Tab, `/mode shell` or `/shell`), never
   implicitly, and text typed in it must never fall through to the model.
-- Tools that need the user (`ask`) must degrade to a JSON answer instead of
-  blocking: no input reader (TUI) or spent stdin (pipe) both mean
+- Tools that need the user (`ask`) must never block the app: the TUI asks in a
+  modal via `toolApprover`; with a line reader it reads from stdin; with spent
+  stdin (pipe) it degrades to a JSON answer and the model should use
   `intent=ask_clarification`.
 
 ## Code Guidelines

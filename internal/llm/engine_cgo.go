@@ -41,8 +41,10 @@ func init() {
 	C.llama_backend_init()
 }
 
-// cgoEngine — реальная реализация Engine на базе llama.cpp.
+// cgoEngine — реальная реализация Engine/ToolEngine на базе llama.cpp.
 // Держит загруженную модель и контекст в памяти процесса.
+var _ ToolEngine = (*cgoEngine)(nil)
+
 type cgoEngine struct {
 	mu     sync.Mutex
 	model  *C.struct_llama_model
@@ -130,7 +132,64 @@ func (e *cgoEngine) Generate(ctx context.Context, systemPrompt, userPrompt strin
 
 func (e *cgoEngine) Stream(ctx context.Context, systemPrompt, userPrompt string, opts SamplingOptions, out chan<- string) error {
 	defer close(out)
+	prompt, err := buildChatPrompt(e, systemPrompt, userPrompt)
+	if err != nil {
+		return err
+	}
+	return e.generate(ctx, prompt, opts, "", out)
+}
 
+// Chat реализует ToolEngine для локальной модели. Вызов инструмента кодируется
+// строгим JSON-объектом (GBNF-грамматика), обычный ответ идёт по тому же
+// JSON-контракту, что и у удалённых провайдеров.
+func (e *cgoEngine) Chat(ctx context.Context, req ChatRequest) (Message, error) {
+	if req.Deltas != nil {
+		defer close(req.Deltas)
+	}
+	messages := localChatMessages(req, localToolInstructions(req.Tools))
+	prompt, err := buildChatPromptFromMessages(e, messages)
+	if err != nil {
+		return Message{}, err
+	}
+	grammar := ""
+	if len(req.Tools) > 0 {
+		grammar = localJSONGrammar()
+	}
+
+	tokens := make(chan string, 64)
+	var sb strings.Builder
+	done := make(chan error, 1)
+	go func() {
+		done <- e.generate(ctx, prompt, req.Options, grammar, tokens)
+	}()
+	for tok := range tokens {
+		sb.WriteString(tok)
+		if req.Deltas != nil {
+			req.Deltas <- tok
+		}
+	}
+	if err := <-done; err != nil {
+		return Message{}, err
+	}
+
+	raw := sb.String()
+	msg := Message{Role: RoleAssistant, Content: raw}
+	if len(req.Tools) == 0 {
+		return msg, nil
+	}
+	calls, err := parseLocalToolOutput(raw)
+	if err != nil {
+		return Message{}, err
+	}
+	if len(calls) > 0 {
+		msg.ToolCalls = calls
+	}
+	return msg, nil
+}
+
+// generate — один проход токенизации, декодирования и генерации.
+// grammar пуста для обычного Stream; Chat включает JSON-грамматику.
+func (e *cgoEngine) generate(ctx context.Context, prompt string, opts SamplingOptions, grammar string, out chan<- string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.closed {
@@ -139,11 +198,6 @@ func (e *cgoEngine) Stream(ctx context.Context, systemPrompt, userPrompt string,
 
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-
-	prompt, err := buildChatPrompt(e, systemPrompt, userPrompt)
-	if err != nil {
-		return err
-	}
 
 	// 1. Токенизация промпта.
 	cPrompt := C.CString(prompt)
@@ -173,10 +227,22 @@ func (e *cgoEngine) Stream(ctx context.Context, systemPrompt, userPrompt string,
 		return fmt.Errorf("llm: decode prompt failed (%d)", int(rc))
 	}
 
-	// 4. Собираем sampler chain: temp + top_p + dist (или greedy при temp<=0).
+	// 4. Собираем sampler chain: grammar (для tool-call) + temp + top_p + dist.
 	sparams := C.llama_sampler_chain_default_params()
 	smpl := C.llama_sampler_chain_init(sparams)
 	defer C.llama_sampler_free(smpl)
+
+	if grammar != "" {
+		cGrammar := C.CString(grammar)
+		defer C.free(unsafe.Pointer(cGrammar))
+		cRoot := C.CString("root")
+		defer C.free(unsafe.Pointer(cRoot))
+		gs := C.llama_sampler_init_grammar(e.vocab, cGrammar, cRoot)
+		if gs == nil {
+			return errors.New("llm: invalid local tool grammar")
+		}
+		C.llama_sampler_chain_add(smpl, gs)
+	}
 
 	if opts.Temperature <= 0 {
 		C.llama_sampler_chain_add(smpl, C.llama_sampler_init_greedy())
@@ -243,54 +309,58 @@ func (e *cgoEngine) Stream(ctx context.Context, systemPrompt, userPrompt string,
 	return nil
 }
 
-// buildChatPrompt форматирует system+user в промпт чата. Сначала пробует
-// использовать встроенный chat template модели (через llama_chat_apply_template),
-// чтобы корректно работать с моделями без ChatML-разметки. Если шаблон
-// отсутствует или применение не удалось — откат на ChatML.
+// buildChatPrompt форматирует system+user в промпт чата (обычный Generate/Stream).
 func buildChatPrompt(e *cgoEngine, system, user string) (string, error) {
+	return buildChatPromptFromMessages(e, []localChatMessage{
+		{Role: string(RoleSystem), Content: system},
+		{Role: string(RoleUser), Content: user},
+	})
+}
+
+// buildChatPromptFromMessages применяет chat template модели ко всей истории
+// диалога, включая результаты инструментов. Если шаблона нет — ChatML.
+func buildChatPromptFromMessages(e *cgoEngine, messages []localChatMessage) (string, error) {
 	tmpl := C.llama_model_chat_template(e.model, nil)
 	if tmpl == nil {
-		return fallbackChatML(system, user), nil
+		return fallbackChatMLMessages(messages), nil
 	}
 
-	msgs := make([]C.struct_llama_chat_message, 0, 2)
+	cMsgs := make([]C.struct_llama_chat_message, 0, len(messages))
 	var allocs []*C.char
 	defer func() {
 		for _, p := range allocs {
 			C.free(unsafe.Pointer(p))
 		}
 	}()
-	addMsg := func(role, content string) {
-		if strings.TrimSpace(content) == "" {
-			return
+	for _, m := range messages {
+		if strings.TrimSpace(m.Content) == "" {
+			continue
 		}
-		cRole := C.CString(role)
-		cContent := C.CString(content)
+		cRole := C.CString(m.Role)
+		cContent := C.CString(m.Content)
 		allocs = append(allocs, cRole, cContent)
-		msgs = append(msgs, C.struct_llama_chat_message{role: cRole, content: cContent})
+		cMsgs = append(cMsgs, C.struct_llama_chat_message{role: cRole, content: cContent})
 	}
-	addMsg("system", system)
-	addMsg("user", user)
-	if len(msgs) == 0 {
+	if len(cMsgs) == 0 {
 		return "", errors.New("llm: empty prompt")
 	}
 
 	size := C.int32_t(2048)
 	buf := make([]C.char, size)
-	n := C.llama_chat_apply_template(tmpl, &msgs[0], C.size_t(len(msgs)), C.bool(true), &buf[0], size)
+	n := C.llama_chat_apply_template(tmpl, &cMsgs[0], C.size_t(len(cMsgs)), C.bool(true), &buf[0], size)
 	if n < 0 {
 		return "", fmt.Errorf("llm: apply chat template failed (%d)", int(n))
 	}
 	if n >= size {
 		size = n + 1
 		buf = make([]C.char, int(size))
-		n = C.llama_chat_apply_template(tmpl, &msgs[0], C.size_t(len(msgs)), C.bool(true), &buf[0], size)
+		n = C.llama_chat_apply_template(tmpl, &cMsgs[0], C.size_t(len(cMsgs)), C.bool(true), &buf[0], size)
 		if n < 0 {
 			return "", fmt.Errorf("llm: apply chat template failed (%d)", int(n))
 		}
 	}
 	if n <= 0 {
-		return fallbackChatML(system, user), nil
+		return fallbackChatMLMessages(messages), nil
 	}
 	return C.GoStringN(&buf[0], n), nil
 }
@@ -308,6 +378,21 @@ func fallbackChatML(system, user string) string {
 	b.WriteString("<|im_start|>user\n")
 	b.WriteString(user)
 	b.WriteString("<|im_end|>\n")
+	b.WriteString("<|im_start|>assistant\n")
+	return b.String()
+}
+
+// fallbackChatMLMessages — тот же ChatML, но для произвольной истории.
+func fallbackChatMLMessages(messages []localChatMessage) string {
+	var b strings.Builder
+	for _, m := range messages {
+		if strings.TrimSpace(m.Content) == "" {
+			continue
+		}
+		b.WriteString("<|im_start|>" + m.Role + "\n")
+		b.WriteString(m.Content)
+		b.WriteString("\n<|im_end|>\n")
+	}
 	b.WriteString("<|im_start|>assistant\n")
 	return b.String()
 }

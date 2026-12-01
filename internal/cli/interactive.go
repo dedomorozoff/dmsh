@@ -36,7 +36,17 @@ func runInteractive(cmd *cobra.Command, rf *rootFlags) error {
 	s.printNotice(errOut)
 
 	m := NewTuiModel(rf, s)
-	p := tea.NewProgram(m)
+	tm, ok := m.(tuiModel)
+	if !ok {
+		return fmt.Errorf("unexpected TUI model %T", m)
+	}
+	// The approver lives in the session (tool loop), the modal lives in the
+	// program. A shared holder bridges them after the program is created.
+	holder := &sendHolder{}
+	tm.send = holder
+	s.approver = &tuiApprover{send: holder}
+	p := tea.NewProgram(tm)
+	holder.fn = p.Send
 	_, err = p.Run()
 	if errOut != nil && err != nil {
 		fmt.Fprintf(errOut, "%s%s\n", colorRed, err)

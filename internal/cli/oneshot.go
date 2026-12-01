@@ -107,6 +107,10 @@ func runOneShot(cmd *cobra.Command, rf *rootFlags, input string) error {
 		fmt.Fprintf(cmd.OutOrStdout(), "(blocked by security policy: %s)\n", reason)
 		return nil
 	}
+	// Multi-step `steps` contract: execute in order through the shared path.
+	if len(resp.Steps) > 0 {
+		return runCommandWithCorrection(ctx, s, rf, resp, out, errW)
+	}
 	if rf.preview {
 		ok, err := previewAndConfirm(cmd.OutOrStdout(), s, resp.Command, dec.Risk)
 		if err != nil {

@@ -103,10 +103,10 @@ func TestConfirmKeysUnchanged(t *testing.T) {
 			t.Error("y must run the command")
 		}
 	})
-	t.Run("enter confirms", func(t *testing.T) {
+	t.Run("enter cancels", func(t *testing.T) {
 		got := press(confirmTui(t), tea.KeyPressMsg{Code: tea.KeyEnter})
-		if !got.running {
-			t.Error("Enter must confirm/run the command")
+		if got.running || got.state == tuiConfirming {
+			t.Error("Enter must cancel without running anything (as documented)")
 		}
 	})
 	t.Run("esc cancels", func(t *testing.T) {

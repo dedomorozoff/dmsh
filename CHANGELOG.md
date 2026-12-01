@@ -7,6 +7,19 @@ and this project aims to follow [Conventional Commits](https://www.conventionalc
 
 ## [Unreleased]
 
+### Added
+- Optional `steps` array in the JSON contract: ordered shell commands for multi-step requests; `command` may be omitted; executed one at a time through the same policy/confirmation/audit path; `/plan` and `dmsh plan` accept `steps`.
+- `write_file`, `edit_file` and `apply_patch` (unified diff) tools: sandboxed to allowed roots, `.git`/symlink refusal, atomic writes, exact search/replace with `replace_all`, diff preview in the confirmation modal, policy/audit, dry-run refusal, in-memory undo with `/undo`.
+- Local GGUF models in a `-tags llama` build now implement `ToolEngine`: full chat history is applied through the model chat template, and tool calls are emitted as JSON constrained by a GBNF grammar (`internal/llm/local_tool.go`); plain answers keep the same JSON contract.
+- TUI tool approvals: `run_command`, plugins and `ask` now open a modal from the tool loop and resume with the user's answer instead of returning a refusal to the model.
+- Per-command timeouts and output caps (`command_timeout_sec`, `max_output_bytes`): model-run commands are stopped on limit, the user sees a notice, and timed-out commands are not auto-corrected.
+- Policy now derives a risk floor from the command itself; a model-supplied `risk_level: low` can no longer downgrade mutating or network commands.
+
+### Fixed
+- TUI confirmation: `Enter` cancels as documented (only `y` runs; mouse buttons are explicit). The modal default cursor now sits on "cancel".
+- Race in session statistics: auto-correction counter is now updated through the session mutex.
+- Updated the documented Go requirement to 1.26+.
+
 ## [0.6.0] - 2026-11-24
 
 ### Added

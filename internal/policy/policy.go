@@ -92,6 +92,34 @@ var suspiciousPatternsWindows = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\bdocker\s+(rm|rmi|system\s+prune)\b`),
 }
 
+// State-changing and network commands get a risk floor independent of the
+// model's self-report. The model may raise this floor, never lower it.
+var mutatingPatterns = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)^\s*(?:sudo\s+)?(?:rm|rmdir|mv|cp|chmod|chown|truncate|shred|dd)\b`),
+	regexp.MustCompile(`(?i)^\s*(?:sudo\s+)?sed\s+-i\b`),
+	regexp.MustCompile(`(?i)^\s*(?:sudo\s+)?git\s+(?:push|commit|reset|clean|checkout|rebase|restore|apply|stash|am)\b`),
+	regexp.MustCompile(`(?i)^\s*(?:Remove-Item|Move-Item|Copy-Item|Set-Content|Add-Content|New-Item|Clear-Content|Set-Item|Rename-Item|Stop-Process|robocopy|del|erase|rd|rmdir|ren|rename|mkdir)\b`),
+}
+
+var networkPatterns = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)^\s*(?:curl|wget|Invoke-WebRequest|iwr|Start-BitsTransfer|ftp|nc)\b`),
+}
+
+// riskFloor derives the minimum risk from the command itself.
+func riskFloor(cmd string) prompt.Risk {
+	for _, re := range mutatingPatterns {
+		if re.MatchString(cmd) {
+			return prompt.RiskMedium
+		}
+	}
+	for _, re := range networkPatterns {
+		if re.MatchString(cmd) {
+			return prompt.RiskMedium
+		}
+	}
+	return prompt.RiskLow
+}
+
 // Evaluate проверяет команду и возвращает решение. Если команда есть в
 // dangerPatterns или userDanger — Allowed=false: shell обязан спросить подтверждение
 // (или, в --strict, отказать вовсе). Иначе мы лишь корректируем risk.
@@ -134,6 +162,9 @@ func evaluate(cmd string, suggested prompt.Risk, userDanger []string, userSuspic
 	risk := suggested
 	if risk == "" {
 		risk = prompt.RiskLow
+	}
+	if floor := riskFloor(cmd); riskRank(floor) > riskRank(risk) {
+		risk = floor
 	}
 
 	// Вложенная оболочка: опасность внутри кавычек важнее внешней строки.

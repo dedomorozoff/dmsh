@@ -65,7 +65,7 @@ make install-stub  # same, but without llama.cpp (fast build, remote providers o
 stages the tree for packaging. On Windows use `powershell -ExecutionPolicy
 Bypass -File install.ps1`.
 
-Requirements: Go 1.23+, C/C++ toolchain, CMake, Git.
+Requirements: Go 1.26+, C/C++ toolchain, CMake, Git.
 
 ## Quick start
 
@@ -255,7 +255,7 @@ the fields on load and replaced by them on the next save.
 
 ## Tools (function calling)
 
-Remote providers can call tools before answering. dmsh offers:
+Providers that support it can call tools before answering (remote providers, and local GGUF models in a `-tags llama` build; local tool calls are emitted as JSON constrained by a grammar). dmsh offers:
 
 | Tool | What it does |
 |------|--------------|
@@ -266,6 +266,9 @@ Remote providers can call tools before answering. dmsh offers:
 | `todo` | keep a checklist of the current task (`add` / `list` / `done` / `clear`) |
 | `ask` | ask the user one focused question and wait for the answer |
 | `websearch` | search the web through the provider's search model |
+| `write_file` | create or overwrite a UTF-8 text file (atomic, diff preview, confirmation, `/undo`) |
+| `edit_file` | replace exact `find` text with `replace` in a file (`replace_all`, diff preview, confirmation, `/undo`) |
+| `apply_patch` | apply a unified diff to a file (diff preview, confirmation, `/undo`) |
 
 Notes:
 
@@ -275,16 +278,21 @@ Notes:
   and the model is told to return the command in its JSON answer instead.
 - `todo` lives in the session only (up to 50 items). Look at it with `/todo`,
   drop it with `/todo clear`.
+- **Multi-step contract:** a `run_command` response may carry `steps: [...]`
+  (ordered single-line commands) instead of `command`; each step runs in order
+  through the same denylist → allowlist → confirmation → audit path and stops
+  on the first error.
 - **Plan mode:** `/plan <request>` (TUI) or `dmsh plan <request>` asks the model
   for a numbered checklist and puts the steps into `todo`. Review or untick
   steps in the `/todo` window, then run the open ones with `/plan run` or
   `dmsh plan --run <request>`. Each step goes through the same policy and
   confirmation path as a typed request; high-risk steps are never auto-run.
   `--json` prints the generated steps.
-- `ask` needs a terminal to read from: it works in the REPL and in one-shot
-  mode. In the TUI there is no way to block mid-task, so the model is told to
-  use `intent=ask_clarification` instead. When stdin is piped into dmsh it is
-  already spent on the prompt, so `ask` is not offered at all.
+- In the TUI a tool that needs confirmation (or an answer) opens a modal and
+  the tool loop resumes with your reply. `y` approves, `Enter`/`Esc`/`n` cancel;
+  questions accept typed answers. In the REPL and one-shot mode `ask` reads
+  from stdin. When stdin is piped into dmsh it is already spent on the prompt,
+  so `ask` is not offered at all.
 
 ### Plugins
 
@@ -300,6 +308,12 @@ help mode no plugin is advertised or executed.
   available for the `pollinations` provider — that model is hosted there.
 
 Disable all tools with `--no-tools` or `dmsh config set tools false`.
+
+Every command run by the model is bounded: `command_timeout_sec` (default 120,
+`0` disables the timeout) and `max_output_bytes` (default 1 MiB, `0` disables
+the cap). On timeout the command is stopped, the user sees a notice, and no
+auto-correction is attempted. Change them with
+`dmsh config set command-timeout 60` / `dmsh config set max-output 1048576`.
 
 ## REPL
 
@@ -345,6 +359,7 @@ command — the full text always goes to the audit log.
 | `/export` | copy last command to clipboard or `/export last > file` |
 | `/alias` | list aliases; `/alias name="request"`; `/alias -d name` |
 | `/history` | show history |
+| `/undo` | undo the last file change made by `write_file`/`edit_file` |
 | `/cd [path]` | change directory |
 | `/pwd` | show current directory |
 | `/clear` | clear screen |

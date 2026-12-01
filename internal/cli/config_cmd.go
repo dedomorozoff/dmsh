@@ -208,6 +208,18 @@ func newConfigCmd() *cobra.Command {
 				cfg.Shell = val
 			case "historyfile":
 				cfg.HistoryFile = val
+			case "commandtimeout", "commandtimeoutsec":
+				v, err := strconv.Atoi(val)
+				if err != nil {
+					return fmt.Errorf("invalid int value for command_timeout_sec: %w", err)
+				}
+				cfg.CommandTimeoutSec = v
+			case "maxoutput", "maxoutputbytes":
+				v, err := strconv.ParseInt(val, 10, 64)
+				if err != nil {
+					return fmt.Errorf("invalid int value for max_output_bytes: %w", err)
+				}
+				cfg.MaxOutputBytes = v
 			case "dryrun":
 				v, err := strconv.ParseBool(val)
 				if err != nil {

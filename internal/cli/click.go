@@ -13,28 +13,30 @@ import (
 type clickAction int
 
 const (
-	clickNone          clickAction = iota
-	clickOpenDir                   // папка в статусной строке → выбор каталога
-	clickOpenModeMenu              // режим в статусной строке → список режимов
-	clickOpenModelMenu             // модель в статусной строке → меню моделей
-	clickOpenSettings              // proxy в статусной строке → настройки сети
-	clickShowHelp                  // подсказка help
-	clickOpenPalette               // подсказка palette
-	clickCycleMode                 // подсказка mode Shift+Tab
-	clickDirItem                   // пункт окна выбора папки
-	clickModeItem                  // пункт списка режимов
-	clickPaletteItem               // пункт панели команд
-	clickModelItem                 // пункт меню моделей
-	clickSettingRow                // строка экрана настроек
-	clickSetupRow                  // строка экрана setup
-	clickJumpToEnd                 // «↓N below» в строке фоновой команды
-	clickConfirmRun                // кнопка «run» в окне подтверждения
-	clickConfirmCancel             // кнопка «cancel» там же
-	clickTodoItem                  // задача в окне todo: отметить/снять
-	clickScrollTrack               // дорожка полосы прокрутки
-	clickRetry                     // [ retry ] под ответом
-	clickExplain                   // [ explain ] там же
-	clickOpenShell                 // [ shell ] там же
+	clickNone               clickAction = iota
+	clickOpenDir                        // папка в статусной строке → выбор каталога
+	clickOpenModeMenu                   // режим в статусной строке → список режимов
+	clickOpenModelMenu                  // модель в статусной строке → меню моделей
+	clickOpenSettings                   // proxy в статусной строке → настройки сети
+	clickShowHelp                       // подсказка help
+	clickOpenPalette                    // подсказка palette
+	clickCycleMode                      // подсказка mode Shift+Tab
+	clickDirItem                        // пункт окна выбора папки
+	clickModeItem                       // пункт списка режимов
+	clickPaletteItem                    // пункт панели команд
+	clickModelItem                      // пункт меню моделей
+	clickSettingRow                     // строка экрана настроек
+	clickSetupRow                       // строка экрана setup
+	clickJumpToEnd                      // «↓N below» в строке фоновой команды
+	clickConfirmRun                     // кнопка «run» в окне подтверждения
+	clickConfirmCancel                  // кнопка «cancel» там же
+	clickToolApprovalRun                // ответ/подтверждение в окне tool-цикла
+	clickToolApprovalCancel             // отмена там же
+	clickTodoItem                       // задача в окне todo: отметить/снять
+	clickScrollTrack                    // дорожка полосы прокрутки
+	clickRetry                          // [ retry ] под ответом
+	clickExplain                        // [ explain ] там же
+	clickOpenShell                      // [ shell ] там же
 )
 
 // statusSegment — кусочек статусной строки: текст и, если он кликабельный,
@@ -249,6 +251,16 @@ func (m tuiModel) modalRowAction(row int) (clickAction, int) {
 		}
 	case tuiConfirming:
 		return m.confirmClick(row)
+	case tuiToolApproving:
+		rows := m.toolApprovalModal().rows
+		if n := len(rows); n >= 2 {
+			if row == n-2 {
+				return clickToolApprovalRun, 0
+			}
+			if row == n-1 {
+				return clickToolApprovalCancel, 0
+			}
+		}
 	case tuiTodoMenu:
 		l := m.todoLayout()
 		if i := row - l.firstRowIdx + l.start; i >= l.start && i < l.end {
@@ -326,6 +338,17 @@ func (m tuiModel) runClick(act clickAction, arg int) (tea.Model, tea.Cmd) {
 		return m.applyConfirm(true)
 	case clickConfirmCancel:
 		return m.applyConfirm(false)
+	case clickToolApprovalRun:
+		if req := m.pendingApproval; req != nil && req.Kind == approvalAsk {
+			answer := strings.TrimSpace(m.input)
+			if answer == "" {
+				return m.resolveToolApproval(approvalAnswer{OK: false}), nil
+			}
+			return m.resolveToolApproval(approvalAnswer{OK: true, Text: answer}), nil
+		}
+		return m.resolveToolApproval(approvalAnswer{OK: true}), nil
+	case clickToolApprovalCancel:
+		return m.resolveToolApproval(approvalAnswer{OK: false}), nil
 	case clickTodoItem:
 		m.todoIdx = arg
 		return m.toggleTodoAt(arg, m.todoItems()), nil

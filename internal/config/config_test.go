@@ -16,6 +16,35 @@ func TestValidate_DefaultsOK(t *testing.T) {
 	}
 }
 
+// Команды модели не должны быть бесконечными по умолчанию.
+func TestDefaultCommandLimitsAreSet(t *testing.T) {
+	cfg := Default()
+	if cfg.CommandTimeoutSec <= 0 {
+		t.Fatalf("command_timeout_sec = %d, want a positive default", cfg.CommandTimeoutSec)
+	}
+	if cfg.MaxOutputBytes <= 0 {
+		t.Fatalf("max_output_bytes = %d, want a positive default", cfg.MaxOutputBytes)
+	}
+}
+
+func TestValidateRejectsNegativeCommandLimits(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(*Config)
+	}{
+		{"timeout", func(c *Config) { c.CommandTimeoutSec = -1 }},
+		{"output", func(c *Config) { c.MaxOutputBytes = -1 }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := Default()
+			tc.mutate(&cfg)
+			if err := cfg.Validate(); err == nil {
+				t.Fatal("negative command limit must fail validation")
+			}
+		})
+	}
+}
+
 func TestValidate_EmptyModeNormalized(t *testing.T) {
 	cfg := Default()
 	cfg.Mode = ""

@@ -120,9 +120,9 @@ type ChatRequest struct {
 	Deltas     chan<- string
 }
 
-// ToolEngine — движок, умеющий function calling. Локальный llama.cpp без
-// специальной постобработки этого не поддерживает, поэтому наличие
-// инструментов проверяется через SupportsTools, а не через Engine.
+// ToolEngine — движок, умеющий function calling. Удалённые OpenAI-совместимые
+// движки и локальный llama.cpp (в сборке `llama`, с JSON-грамматикой) его
+// реализуют; stub-сборка без CGO — нет. Наличие проверяется SupportsTools.
 type ToolEngine interface {
 	Chat(ctx context.Context, req ChatRequest) (Message, error)
 }

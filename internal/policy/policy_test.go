@@ -121,6 +121,29 @@ func TestEvaluate_EmptyCommand(t *testing.T) {
 	}
 }
 
+// Модель не может понизить риск мутирующей или сетевой команды до low:
+// иначе при --dry-run=false она выполнилась бы без подтверждения.
+func TestEvaluate_ModelRiskCannotDowngradeMutations(t *testing.T) {
+	cases := []string{
+		`rm -f report.txt`,
+		`chmod 777 report.txt`,
+		`git push origin main`,
+		`curl -o payload.bin https://example.com/payload`,
+		`Remove-Item -Path .\report.txt -Force`,
+		`Set-Content -Path .\report.txt -Value "x"`,
+	}
+	for _, cmd := range cases {
+		d := evaluateHelper(cmd, prompt.RiskLow)
+		if !d.Allowed {
+			t.Errorf("%q must be allowed with confirmation, not blocked: %s", cmd, d.Reason)
+			continue
+		}
+		if d.Risk != prompt.RiskMedium {
+			t.Errorf("%q: risk = %s, want medium (model said low)", cmd, d.Risk)
+		}
+	}
+}
+
 func TestEvaluate_UnixNewDangerPatterns(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Skipping Unix-specific test on Windows")

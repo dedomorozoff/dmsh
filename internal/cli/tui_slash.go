@@ -16,7 +16,7 @@ import (
 // Mode switches come first so they are visible in the truncated menu.
 var slashCommands = []string{
 	"/mode", "/shell", "/help", "/clear", "/exit", "/quit",
-	"/history", "/cd", "/pwd", "/model", "/models", "/setup", "/settings", "/proxy", "/mouse", "/todo", "/plan", "/doc", "/stats", "/bind", "/alias", "/export", "/retry", "/search", "/copy",
+	"/history", "/cd", "/pwd", "/model", "/models", "/setup", "/settings", "/proxy", "/mouse", "/todo", "/plan", "/doc", "/stats", "/bind", "/alias", "/export", "/retry", "/search", "/copy", "/undo",
 }
 
 // slashDesc — one-line descriptions for the "/" menu.
@@ -39,6 +39,7 @@ var slashDesc = map[string]string{
 	"/export":   "export the last command",
 	"/alias":    "manage aliases",
 	"/history":  "recent commands",
+	"/undo":     "undo the last file change made by the model",
 	"/cd":       "change directory",
 	"/pwd":      "current directory",
 	"/clear":    "clear screen",
@@ -106,6 +107,12 @@ func (m tuiModel) handleSlash(line string) (tea.Model, tea.Cmd) {
 		m.addLine(wd)
 	case line == "/history", line == "history":
 		m.showHistory()
+	case line == "/undo":
+		if path, err := m.s.undoLast(); err != nil {
+			m.addLine(fmt.Sprintf("%s%s%s", colorRed, err, colorReset))
+		} else {
+			m.addLine(fmt.Sprintf("%sundone: %s%s", colorGray, path, colorReset))
+		}
 	case line == "/bind", line == "/bind keys":
 		m.showKeyBindings()
 	case line == "/stats":
@@ -157,7 +164,11 @@ func (m tuiModel) handleSlash(line string) (tea.Model, tea.Cmd) {
 			if err != nil {
 				return planReadyMsg{err: err}
 			}
-			return planReadyMsg{steps: parsePlanSteps(resp.Explanation)}
+			steps := parsePlanSteps(resp.Explanation)
+			if len(resp.Steps) > 0 {
+				steps = resp.Steps
+			}
+			return planReadyMsg{steps: steps}
 		}
 	case strings.HasPrefix(line, "/doc "):
 		query := strings.TrimSpace(strings.TrimPrefix(line, "/doc "))

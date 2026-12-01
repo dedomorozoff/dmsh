@@ -47,6 +47,8 @@ var configSetKeys = []string{
 	"top_p",
 	"shell",
 	"history_file",
+	"command_timeout_sec",
+	"max_output_bytes",
 	"dry_run",
 	"mode",
 	"mouse",

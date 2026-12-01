@@ -2,20 +2,75 @@ package executor
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"time"
 )
+
+// Limits задаёт границы одной команды: ноль означает «без ограничения».
+type Limits struct {
+	Timeout        time.Duration
+	MaxOutputBytes int64
+}
 
 // Result — итог выполнения команды.
 type Result struct {
-	ExitCode int
-	Stdout   string
-	Stderr   string
-	Err      error
+	ExitCode      int
+	Stdout        string
+	Stderr        string
+	Err           error
+	TimedOut      bool
+	OutputLimited bool
+}
+
+// limitedWriter обрезает вывод и останавливает команду при превышении лимита.
+// exec.Cmd пишет в stdout и stderr из отдельных горутин, поэтому доступ
+// защищён мьютексом.
+type limitedWriter struct {
+	mu      sync.Mutex
+	buf     strings.Builder
+	limit   int64
+	limited bool
+	cancel  context.CancelFunc
+}
+
+func (w *limitedWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	origLen := len(p)
+	if w.limit <= 0 {
+		_, _ = w.buf.Write(p)
+		return origLen, nil
+	}
+	remaining := w.limit - int64(w.buf.Len())
+	if remaining <= 0 {
+		w.limited = true
+		if w.cancel != nil {
+			w.cancel()
+		}
+		return origLen, nil
+	}
+	if int64(len(p)) > remaining {
+		p = p[:int(remaining)]
+		w.limited = true
+	}
+	_, _ = w.buf.Write(p)
+	if w.limited && w.cancel != nil {
+		w.cancel()
+	}
+	return origLen, nil
+}
+
+func (w *limitedWriter) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.String()
 }
 
 // prepareCommand создаёт exec.Cmd для shell-команды с учётом платформы.
@@ -60,23 +115,47 @@ func RunInteractive(ctx context.Context, shell, command string) Result {
 	return Result{Err: err, ExitCode: exitCode(cmd, err)}
 }
 
-// Run исполняет одну shell-командную строку, проксируя её в системный shell.
+// Run исполняет одну shell-команду без ограничений (для обратной совместимости).
 func Run(ctx context.Context, shell, command string) Result {
+	return RunLimited(ctx, shell, command, Limits{})
+}
+
+// RunLimited исполняет команду с ограничением времени и объёма вывода.
+// Превышение лимита останавливает процесс и помечает результат.
+func RunLimited(ctx context.Context, shell, command string, limits Limits) Result {
 	if strings.TrimSpace(command) == "" {
 		return Result{ExitCode: -1, Err: errEmpty}
 	}
-	cmd := prepareCommand(ctx, shell, command)
+	if limits.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, limits.Timeout)
+		defer cancel()
+	}
+	var stop context.CancelFunc
+	stopCtx := ctx
+	if limits.MaxOutputBytes > 0 {
+		stopCtx, stop = context.WithCancel(ctx)
+		defer stop()
+	}
 
-	var stdout, stderr strings.Builder
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	cmd := prepareCommand(stopCtx, shell, command)
+	out := &limitedWriter{limit: limits.MaxOutputBytes}
+	errOut := &limitedWriter{limit: limits.MaxOutputBytes}
+	if stop != nil {
+		out.cancel, errOut.cancel = stop, stop
+	}
+	cmd.Stdout = out
+	cmd.Stderr = errOut
 
 	err := cmd.Run()
+	ctxErr := stopCtx.Err()
 	return Result{
-		Stdout:   stdout.String(),
-		Stderr:   stderr.String(),
-		Err:      err,
-		ExitCode: exitCode(cmd, err),
+		Stdout:        out.String(),
+		Stderr:        errOut.String(),
+		Err:           err,
+		ExitCode:      exitCode(cmd, err),
+		TimedOut:      errors.Is(ctxErr, context.DeadlineExceeded),
+		OutputLimited: out.limited || errOut.limited,
 	}
 }
 

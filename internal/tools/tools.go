@@ -30,6 +30,9 @@ const (
 	NameTodo       = "todo"
 	NameAsk        = "ask"
 	NameWebSearch  = "websearch"
+	NameWriteFile  = "write_file"
+	NameEditFile   = "edit_file"
+	NameApplyPatch = "apply_patch"
 )
 
 // Ограничения вывода: модель получает усечённый результат, иначе один
@@ -50,6 +53,27 @@ type RunCommandArgs struct {
 type ReadFileArgs struct {
 	Path     string `json:"path"`
 	MaxBytes int    `json:"max_bytes,omitempty"`
+}
+
+// WriteFileArgs — аргументы write_file. Content пишется атомарно.
+type WriteFileArgs struct {
+	Path      string `json:"path"`
+	Content   string `json:"content"`
+	Overwrite bool   `json:"overwrite,omitempty"`
+}
+
+// EditFileArgs — аргументы edit_file: точное заменение Find на Replace.
+type EditFileArgs struct {
+	Path       string `json:"path"`
+	Find       string `json:"find"`
+	Replace    string `json:"replace"`
+	ReplaceAll bool   `json:"replace_all,omitempty"`
+}
+
+// ApplyPatchArgs — аргументы apply_patch: unified diff для одного файла.
+type ApplyPatchArgs struct {
+	Path  string `json:"path"`
+	Patch string `json:"patch"`
 }
 
 // ListDirArgs — аргументы list_dir.
@@ -187,6 +211,10 @@ func withinRoot(target, root string) bool {
 	return !filepath.IsAbs(rel)
 }
 
+// CheckPath проверяет, что путь внутри разрешённых корней (если они заданы).
+// Используется побочными инструментами вызывающей стороны.
+func (r *Registry) CheckPath(path string) error { return r.checkPath(path) }
+
 // Register добавляет или заменяет инструмент.
 func (r *Registry) Register(spec llm.ToolSpec, run Runner) {
 	name := strings.TrimSpace(spec.Name)
@@ -304,6 +332,76 @@ func ReadFileSpec() llm.ToolSpec {
 				"description": "Maximum number of bytes to return (default 8192).",
 			},
 		}, "path"),
+	}
+}
+
+// WriteFileSpec — схема создания/перезаписи текстового файла. Регистрируется
+// CLI: запись проходит через политику, подтверждение и аудит.
+func WriteFileSpec() llm.ToolSpec {
+	return llm.ToolSpec{
+		Name:        NameWriteFile,
+		Type:        "function",
+		Description: "Create or overwrite a UTF-8 text file. The user sees a diff and can confirm; changes are reversible with undo.",
+		Parameters: objectSchema(map[string]any{
+			"path": map[string]any{
+				"type":        "string",
+				"description": "Path of the file to create or overwrite, within an allowed root.",
+			},
+			"content": map[string]any{
+				"type":        "string",
+				"description": "Full new file content.",
+			},
+			"overwrite": map[string]any{
+				"type":        "boolean",
+				"description": "Overwrite an existing file (default true). If false, fail when the file exists.",
+			},
+		}, "path", "content"),
+	}
+}
+
+// EditFileSpec — схема точечной правки текстового файла. Регистрируется CLI.
+func EditFileSpec() llm.ToolSpec {
+	return llm.ToolSpec{
+		Name:        NameEditFile,
+		Type:        "function",
+		Description: "Replace an exact occurrence of 'find' with 'replace' in a UTF-8 text file. Fails if 'find' is not found; set replace_all for every occurrence. The user sees a diff and can confirm; reversible with undo.",
+		Parameters: objectSchema(map[string]any{
+			"path": map[string]any{
+				"type":        "string",
+				"description": "Path of the file to edit, within an allowed root.",
+			},
+			"find": map[string]any{
+				"type":        "string",
+				"description": "Exact text to find (must not be empty).",
+			},
+			"replace": map[string]any{
+				"type":        "string",
+				"description": "Replacement text (may be empty to delete).",
+			},
+			"replace_all": map[string]any{
+				"type":        "boolean",
+				"description": "Replace every occurrence instead of requiring exactly one.",
+			},
+		}, "path", "find", "replace"),
+	}
+}
+
+// ApplyPatchSpec — схема применения unified diff. Регистрируется CLI.
+func ApplyPatchSpec() llm.ToolSpec {
+	return llm.ToolSpec{
+		Name:        NameApplyPatch,
+		Type:        "function",
+		Description: "Apply a unified diff to a UTF-8 text file. Fails if the patch does not apply cleanly. The user sees the diff and can confirm; reversible with undo.",
+		Parameters: objectSchema(map[string]any{
+			"path": map[string]any{
+				"type":        "string",
+				"description": "Path of the file to patch, within an allowed root.",
+			},
+			"patch": map[string]any{
+				"type":        "string",
+				"description": "Unified diff (one or more @@ hunks) for this file.",
+			},
+		}, "path", "patch"),
 	}
 }
 

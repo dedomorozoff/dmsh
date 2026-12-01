@@ -119,6 +119,41 @@ func TestRunStreamRejectsEmptyCommand(t *testing.T) {
 	}
 }
 
+// Команда модели не должна вешать шелл: лимит времени завершает её и
+// помечает результат, чтобы диагноз попал в аудит и ответ модели.
+func TestRunLimitedTimesOut(t *testing.T) {
+	command := "sleep 5"
+	if runtime.GOOS == "windows" {
+		command = "Start-Sleep -Seconds 5"
+	}
+	start := time.Now()
+	res := RunLimited(context.Background(), testShell(), command, Limits{Timeout: 100 * time.Millisecond})
+	if !res.TimedOut {
+		t.Fatalf("result must be marked as timed out: %+v", res)
+	}
+	if elapsed := time.Since(start); elapsed > 3*time.Second {
+		t.Fatalf("command ran for %s after a 100ms timeout", elapsed)
+	}
+}
+
+// Бесконечный вывод тоже должен обрываться, а не съедать память.
+func TestRunLimitedCapsOutput(t *testing.T) {
+	command := "yes xxxxxx"
+	if runtime.GOOS == "windows" {
+		command = "while ($true) { 'xxxxxx' }"
+	}
+	res := RunLimited(context.Background(), testShell(), command, Limits{
+		Timeout:        3 * time.Second,
+		MaxOutputBytes: 1024,
+	})
+	if !res.OutputLimited {
+		t.Fatalf("result must report a capped output: %+v", res)
+	}
+	if got := len(res.Stdout) + len(res.Stderr); got > 2048 {
+		t.Fatalf("captured output = %d bytes, want at most 2048", got)
+	}
+}
+
 func TestUnwrapShellCommand(t *testing.T) {
 	tests := []struct {
 		name    string

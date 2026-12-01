@@ -76,13 +76,17 @@ type session struct {
 	hist         []HistoryEntry
 	savedHist    int // индекс первой незаписанной записи в hist
 	input        LineReader
-	stats        SessionStats
-	lastInput    string        // последний запрос пользователя
-	turns        []prompt.Turn // последние 5 пар диалога
-	stdinCtx     string        // данные из stdin pipe
-	autoYes      bool          // --yes: пропускать все подтверждения
-	debug        *debugLogger
-	sessionName  string
+	// approver задаётся TUI: диалог подтверждения живёт в модальном окне,
+	// а не в строке ввода, которой здесь нет.
+	approver    toolApprover
+	stats       SessionStats
+	undoStack   []undoEntry
+	lastInput   string        // последний запрос пользователя
+	turns       []prompt.Turn // последние 5 пар диалога
+	stdinCtx    string        // данные из stdin pipe
+	autoYes     bool          // --yes: пропускать все подтверждения
+	debug       *debugLogger
+	sessionName string
 }
 
 // recordRequest запоминает запрос пользователя и увеличивает счётчик.
@@ -180,6 +184,16 @@ func newToolRegistry(shell string) *tools.Registry {
 	r := tools.NewRegistry().Restrict(tools.DefaultRoots()...)
 	r.Register(tools.RunCommandSpec(shell), func(context.Context, string) (string, error) {
 		return "", errors.New("run_command must go through the dmsh security policy")
+	})
+	// Схемы показываем модели; побочные эффекты проходят через CLI policy/confirm/audit.
+	r.Register(tools.WriteFileSpec(), func(context.Context, string) (string, error) {
+		return "", errors.New("write_file must go through the dmsh security policy")
+	})
+	r.Register(tools.EditFileSpec(), func(context.Context, string) (string, error) {
+		return "", errors.New("edit_file must go through the dmsh security policy")
+	})
+	r.Register(tools.ApplyPatchSpec(), func(context.Context, string) (string, error) {
+		return "", errors.New("apply_patch must go through the dmsh security policy")
 	})
 	return r
 }

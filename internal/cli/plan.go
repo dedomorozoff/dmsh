@@ -24,7 +24,7 @@ var planStepPrefix = regexp.MustCompile(`^\s*(?:\d+[.)]|[-*•])\s*`)
 func planGenerationRequest(request string) string {
 	return "Planning mode: do not execute anything. Reply with intent=explain. " +
 		"Put one concrete shell step per line in explanation, numbered 1., 2., ... " +
-		"No prose before or after the list.\n\nTask: " + strings.TrimSpace(request)
+		"No prose before or after the list; optionally use a `steps` array instead.\n\nTask: " + strings.TrimSpace(request)
 }
 
 // parsePlanSteps turns a numbered or bulleted explanation into plain steps.
@@ -86,7 +86,12 @@ func executePlan(ctx context.Context, s *session, rf *rootFlags, out, errW io.Wr
 			fmt.Fprintf(errW, "step %d failed: %v\n", step.ID, aerr)
 			continue
 		}
-		if resp.Intent != prompt.IntentRunCommand || strings.TrimSpace(resp.Command) == "" {
+		if resp.Intent != prompt.IntentRunCommand {
+			failed++
+			fmt.Fprintf(errW, "step %d produced no command (%s)\n", step.ID, resp.Intent)
+			continue
+		}
+		if strings.TrimSpace(resp.Command) == "" && len(resp.Steps) == 0 {
 			failed++
 			fmt.Fprintf(errW, "step %d produced no command (%s)\n", step.ID, resp.Intent)
 			continue

@@ -42,6 +42,34 @@ func TestParse_WithProseAround(t *testing.T) {
 	}
 }
 
+func TestParseAcceptsStepsArray(t *testing.T) {
+	raw := `{"intent":"run_command","steps":["mkdir tmp","echo done"]}`
+	resp, err := Parse(raw)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if len(resp.Steps) != 2 || resp.Steps[0] != "mkdir tmp" || resp.Steps[1] != "echo done" {
+		t.Fatalf("steps = %+v", resp.Steps)
+	}
+	if resp.Command != "" {
+		t.Fatalf("command should stay empty when steps are used: %q", resp.Command)
+	}
+}
+
+func TestValidateRejectsEmptyStep(t *testing.T) {
+	resp := Response{Intent: IntentRunCommand, Steps: []string{"echo ok", "  "}}
+	if err := resp.Validate(); err == nil {
+		t.Fatal("an empty step must fail validation")
+	}
+}
+
+func TestValidateRunCommandAcceptsStepsWithoutCommand(t *testing.T) {
+	resp := Response{Intent: IntentRunCommand, Steps: []string{"echo ok"}}
+	if err := resp.Validate(); err != nil {
+		t.Fatalf("steps without command must be valid: %v", err)
+	}
+}
+
 func TestParse_BracesInString(t *testing.T) {
 	raw := `{"intent":"run_command","command":"echo {hello}","explanation":"echo with braces","risk_level":"low"}`
 	r, err := Parse(raw)

@@ -65,6 +65,12 @@ func handleSlash(line string, out io.Writer, s *session) (stop bool) {
 		fmt.Fprintln(out, wd)
 	case line == "/history", line == "history":
 		printHistoryLimit(out, cfg.HistoryFile, 20)
+	case line == "/undo":
+		if path, err := s.undoLast(); err != nil {
+			fmt.Fprintf(out, "%s%s%s\n", red, err, reset)
+		} else {
+			fmt.Fprintf(out, "undone: %s\n", path)
+		}
 	case line == "/audit":
 		printAuditLimit(out, cfg.AuditFile, 20)
 	case line == "/bind", line == "/bind keys":
@@ -208,6 +214,34 @@ func stripListMarker(answer string) string {
 }
 
 func runCommandWithCorrection(ctx context.Context, s *session, rf *rootFlags, resp prompt.Response, out, errW io.Writer) error {
+	if len(resp.Steps) > 0 {
+		return runStepsWithCorrection(ctx, s, rf, resp, out, errW)
+	}
+	return runSingleCommandWithCorrection(ctx, s, rf, resp, out, errW)
+}
+
+// runStepsWithCorrection выполняет многошаговый `steps` контракт по одному
+// шагу, каждый через runSingleCommandWithCorrection: политика, подтверждение
+// и аудит общие. Останавливается на первой ошибке.
+func runStepsWithCorrection(ctx context.Context, s *session, rf *rootFlags, resp prompt.Response, out, errW io.Writer) error {
+	for i, step := range resp.Steps {
+		cmd := strings.TrimSpace(step)
+		if cmd == "" {
+			continue
+		}
+		fmt.Fprintf(out, "\n[step %d/%d] %s\n", i+1, len(resp.Steps), cmd)
+		sub := prompt.Response{
+			Intent: prompt.IntentRunCommand, Command: cmd, Explanation: resp.Explanation,
+			Risk: resp.Risk, NeedsConfirmation: resp.NeedsConfirmation,
+		}
+		if err := runSingleCommandWithCorrection(ctx, s, rf, sub, out, errW); err != nil {
+			return fmt.Errorf("step %d (%s): %w", i+1, cmd, err)
+		}
+	}
+	return nil
+}
+
+func runSingleCommandWithCorrection(ctx context.Context, s *session, rf *rootFlags, resp prompt.Response, out, errW io.Writer) error {
 	// Самозащита: функция никогда не выполняет команды в dry-run-режиме,
 	// даже если её вызовут из пути без внешней проверки DryRun.
 	if rf.cfg.DryRun {
@@ -256,14 +290,22 @@ func runCommandWithCorrection(ctx context.Context, s *session, rf *rootFlags, re
 		return nil
 	}
 
-	res := executor.Run(ctx, rf.cfg.Shell, resp.Command)
+	res := executor.RunLimited(ctx, rf.cfg.Shell, resp.Command, commandLimits(&rf.cfg))
 	s.addRecentAndHistory(resp.Command, "llm")
 	s.audit(resp.Command, "llm", dec, res)
 
-	fb := feedback.Analyze(resp.Command, res.Stdout, res.Stderr, res.ExitCode)
 	if res.Stdout != "" {
 		fmt.Fprint(out, res.Stdout)
 	}
+	if res.TimedOut {
+		fmt.Fprintf(out, "\n%s[dmsh]%s command timed out after %ds; no correction attempted\n", yellow, reset, rf.cfg.CommandTimeoutSec)
+		return nil
+	}
+	if res.OutputLimited {
+		fmt.Fprintf(out, "\n%s[dmsh]%s output truncated at %d bytes\n", yellow, reset, rf.cfg.MaxOutputBytes)
+	}
+
+	fb := feedback.Analyze(resp.Command, res.Stdout, res.Stderr, res.ExitCode)
 
 	if fb.Success {
 		if hint := fb.Format(); hint != "" {
@@ -283,7 +325,7 @@ func runCommandWithCorrection(ctx context.Context, s *session, rf *rootFlags, re
 	}
 
 	fmt.Fprintf(out, "\n%s[dmsh]%s Error detected (code %d). Requesting auto-correction from LLM...\n", yellow, reset, res.ExitCode)
-	s.stats.ErrorsFix++
+	s.addFixNote()
 
 	correctionInput := fmt.Sprintf("Command '%s' failed.\nExit code: %d\nStderr:\n%s\n\nPlease fix the command so it runs successfully on the current OS.", resp.Command, res.ExitCode, stderr)
 
@@ -315,9 +357,14 @@ func runCommandWithCorrection(ctx context.Context, s *session, rf *rootFlags, re
 		return nil
 	}
 
-	resCorr := executor.Run(ctx, rf.cfg.Shell, corrResp.Command)
+	resCorr := executor.RunLimited(ctx, rf.cfg.Shell, corrResp.Command, commandLimits(&rf.cfg))
 	s.addRecentAndHistory(corrResp.Command, "llm")
 	s.audit(corrResp.Command, "llm", decCorr, resCorr)
+
+	if resCorr.TimedOut {
+		fmt.Fprintf(out, "\n%s[dmsh]%s corrected command timed out after %ds\n", yellow, reset, rf.cfg.CommandTimeoutSec)
+		return nil
+	}
 
 	fbCorr := feedback.Analyze(corrResp.Command, resCorr.Stdout, resCorr.Stderr, resCorr.ExitCode)
 	if resCorr.Stdout != "" {

@@ -112,6 +112,9 @@ func (m tuiModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.findStep(dir)
 		return m, nil
 	}
+	if m.state == tuiToolApproving {
+		return m.handleToolApprovalKey(msg)
+	}
 	if m.state == tuiConfirming {
 		return m.handleConfirmKey(msg)
 	}

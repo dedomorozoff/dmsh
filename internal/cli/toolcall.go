@@ -156,6 +156,12 @@ func (s *session) runToolCall(ctx context.Context, call llm.ToolCall, out io.Wri
 		return s.runAskTool(call, out)
 	case tools.NameWebSearch:
 		return s.runWebSearchTool(ctx, call)
+	case tools.NameWriteFile:
+		return s.runWriteFileTool(ctx, call, out)
+	case tools.NameEditFile:
+		return s.runEditFileTool(ctx, call, out)
+	case tools.NameApplyPatch:
+		return s.runApplyPatchTool(ctx, call, out)
 	}
 	if strings.HasPrefix(call.Name, "plugin_") {
 		return s.runPluginTool(ctx, call, out)
@@ -173,6 +179,18 @@ func (s *session) runAskTool(call llm.ToolCall, out io.Writer) string {
 	question := strings.TrimSpace(args.Question)
 	if question == "" {
 		return tools.EncodeResult(tools.Result{OK: false, Error: "question is required"})
+	}
+	if s.approver != nil {
+		ans := s.approver.Approve(context.Background(), approvalRequest{
+			Kind: approvalAsk, Text: question, Choices: args.Choices,
+		})
+		if ans.Err != nil {
+			return tools.EncodeResult(tools.Result{OK: false, Error: ans.Err.Error()})
+		}
+		if !ans.OK {
+			return tools.EncodeResult(tools.Result{OK: false, Error: "the user declined to answer; proceed with a sensible default"})
+		}
+		return tools.EncodeResult(tools.Result{OK: true, Content: ans.Text})
 	}
 	if s.input == nil {
 		return tools.EncodeResult(tools.Result{
@@ -306,7 +324,7 @@ func (s *session) searchModel() string {
 // модель не должна даже видеть такую возможность.
 func (s *session) toolSpecs() []llm.ToolSpec {
 	if s.cfg.Mode == config.ModeHelp {
-		skip := []string{tools.NameRunCommand}
+		skip := []string{tools.NameRunCommand, tools.NameWriteFile, tools.NameEditFile, tools.NameApplyPatch}
 		for name := range s.plugins {
 			skip = append(skip, name)
 		}
@@ -400,25 +418,36 @@ func (s *session) runCommandTool(ctx context.Context, call llm.ToolCall, out io.
 	}
 
 	if dec.Risk != prompt.RiskLow && !s.autoYes {
-		// В TUI подтверждениями занимается сама оболочка, а у потока
-		// инструментов нет доступа к строке ввода — такие команды
-		// возвращаются модели в JSON, чтобы она не исполняла их молча.
-		if s.input == nil {
-			return tools.EncodeResult(tools.Result{
-				OK:    false,
-				Error: "confirmation is required, but dmsh is running interactively: return this command in your JSON answer instead",
+		if s.approver != nil {
+			ans := s.approver.Approve(ctx, approvalRequest{
+				Kind: approvalCommand, Text: command, Risk: dec.Risk, Reason: dec.Reason,
 			})
-		}
-		ok, err := s.confirmOK(out, "execute tool command?")
-		if err != nil {
-			return tools.EncodeResult(tools.Result{OK: false, Error: err.Error()})
-		}
-		if !ok {
-			return tools.EncodeResult(tools.Result{OK: false, Error: "user declined to run the command"})
+			if ans.Err != nil {
+				return tools.EncodeResult(tools.Result{OK: false, Error: ans.Err.Error()})
+			}
+			if !ans.OK {
+				return tools.EncodeResult(tools.Result{OK: false, Error: "user declined to run the command"})
+			}
+		} else {
+			// Без TUI-диалога подтверждение читается из строки ввода; если её
+			// нет, команда возвращается модели в JSON вместо тихого отказа.
+			if s.input == nil {
+				return tools.EncodeResult(tools.Result{
+					OK:    false,
+					Error: "confirmation is required, but dmsh is running interactively: return this command in your JSON answer instead",
+				})
+			}
+			ok, err := s.confirmOK(out, "execute tool command?")
+			if err != nil {
+				return tools.EncodeResult(tools.Result{OK: false, Error: err.Error()})
+			}
+			if !ok {
+				return tools.EncodeResult(tools.Result{OK: false, Error: "user declined to run the command"})
+			}
 		}
 	}
 
-	res := executor.Run(ctx, s.cfg.Shell, command)
+	res := executor.RunLimited(ctx, s.cfg.Shell, command, commandLimits(&s.cfg))
 	s.addRecentAndHistory(command, "tool")
 	s.audit(command, "tool", dec, res)
 
@@ -429,8 +458,16 @@ func (s *session) runCommandTool(ctx context.Context, call llm.ToolCall, out io.
 	if content == "" && res.Err != nil {
 		content = res.Err.Error()
 	}
+	ok := res.ExitCode == 0 && res.Err == nil
+	if res.TimedOut {
+		content += "\n[command timed out]"
+		ok = false
+	}
+	if res.OutputLimited {
+		content += "\n[output truncated]"
+	}
 	return tools.EncodeResult(tools.Result{
-		OK:       res.ExitCode == 0 && res.Err == nil,
+		OK:       ok,
 		Content:  content,
 		ExitCode: res.ExitCode,
 	})
@@ -472,18 +509,30 @@ func (s *session) runPluginTool(ctx context.Context, call llm.ToolCall, out io.W
 		})
 	}
 	if dec.Risk != prompt.RiskLow && !s.autoYes {
-		if s.input == nil {
-			return tools.EncodeResult(tools.Result{
-				OK:    false,
-				Error: "plugin confirmation is required, but dmsh is running interactively: return this call in your JSON answer instead",
+		if s.approver != nil {
+			ans := s.approver.Approve(ctx, approvalRequest{
+				Kind: approvalPlugin, Text: display, Risk: dec.Risk, Reason: dec.Reason,
 			})
-		}
-		ok, cerr := s.confirmOK(out, "run plugin "+display+"?")
-		if cerr != nil {
-			return tools.EncodeResult(tools.Result{OK: false, Error: cerr.Error()})
-		}
-		if !ok {
-			return tools.EncodeResult(tools.Result{OK: false, Error: "user declined to run the plugin"})
+			if ans.Err != nil {
+				return tools.EncodeResult(tools.Result{OK: false, Error: ans.Err.Error()})
+			}
+			if !ans.OK {
+				return tools.EncodeResult(tools.Result{OK: false, Error: "user declined to run the plugin"})
+			}
+		} else {
+			if s.input == nil {
+				return tools.EncodeResult(tools.Result{
+					OK:    false,
+					Error: "plugin confirmation is required, but dmsh is running interactively: return this call in your JSON answer instead",
+				})
+			}
+			ok, cerr := s.confirmOK(out, "run plugin "+display+"?")
+			if cerr != nil {
+				return tools.EncodeResult(tools.Result{OK: false, Error: cerr.Error()})
+			}
+			if !ok {
+				return tools.EncodeResult(tools.Result{OK: false, Error: "user declined to run the plugin"})
+			}
 		}
 	}
 

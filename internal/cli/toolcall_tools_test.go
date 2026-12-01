@@ -210,8 +210,8 @@ func TestToolLoopShowsTodoResultToUser(t *testing.T) {
 func TestPromptToolNamesOnlyWhenEngineSupportsTools(t *testing.T) {
 	s := newToolSession(t, &toolFakeEngine{})
 	names := s.promptToolNames()
-	if len(names) != 7 {
-		t.Fatalf("tool names = %v, want all 7 tools", names)
+	if len(names) != 10 {
+		t.Fatalf("tool names = %v, want all 10 tools", names)
 	}
 	s.cfg.ToolsEnabled = false
 	if names := s.promptToolNames(); names != nil {

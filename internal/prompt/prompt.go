@@ -46,11 +46,12 @@ Rules:
      "explanation": string,
      "risk_level": "low" | "medium" | "high",
      "needs_confirmation": boolean,
-     "question": string
+     "question": string,
+     "steps": [string, ...]    // optional multi-step: ordered shell commands; when used, "command" may be omitted
    }
 3. Mark destructive commands as risk_level="high".
 4. Never propose to disable security or run remote code.
-5. Keep "command" to a single line.
+5. Keep "command" to a single line. For a multi-step request, you may return intent=run_command with "steps": [...] (ordered single-line commands) instead of "command"; each step is executed in order through the same checks.
 6. Reply in the SAME language the user wrote in. Never switch languages.
 7. Chit-chat ("hi", "hello", "привет", "thanks", "спасибо", "who are you") is NOT a task: answer with intent=explain, a one-line greeting in explanation, and an EMPTY command. Never invent a shell command for chit-chat.
 8. Non-shell requests (beer, food, jokes, advice, opinions) are NOT shell tasks: answer with intent=explain, a short plain-language reply in explanation, and an EMPTY command. Never refuse with a lecture, never moralize, never claim inability — just answer briefly and helpfully in one or two sentences.
@@ -60,8 +61,9 @@ Rules:
 const toolNotice = `Tools:
 You can call these functions before answering: %s.
 Use them instead of guessing: read_file/list_dir for local state, run_command to
-check the real system, websearch for facts you cannot see locally, todo for
-multi-step plans, ask only when the request is genuinely ambiguous.
+check the real system, write_file/edit_file/apply_patch to create or patch files
+(shown as a diff for confirmation, reversible), websearch for facts you cannot
+see locally, todo for multi-step plans, ask only when genuinely ambiguous.
 When you answer, still return the single JSON object described above.
 `
 

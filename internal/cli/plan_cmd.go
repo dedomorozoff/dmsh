@@ -51,6 +51,9 @@ func newPlanCmd(rf *rootFlags) *cobra.Command {
 				return err
 			}
 			steps := parsePlanSteps(resp.Explanation)
+			if len(resp.Steps) > 0 {
+				steps = resp.Steps
+			}
 			if len(steps) == 0 {
 				return errors.New("the model returned no plan steps")
 			}

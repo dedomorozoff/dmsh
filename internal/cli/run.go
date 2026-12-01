@@ -6,12 +6,26 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/dedomorozoff/dmsh/internal/config"
+	"github.com/dedomorozoff/dmsh/internal/executor"
 	"github.com/dedomorozoff/dmsh/internal/policy"
 	"github.com/dedomorozoff/dmsh/internal/prompt"
 	"github.com/spf13/cobra"
 )
+
+// commandLimits переносит ограничения конфига в executor. Ноль означает
+// «без ограничения» — так старые конфиги продолжают работать.
+func commandLimits(cfg *config.Config) executor.Limits {
+	if cfg == nil {
+		return executor.Limits{}
+	}
+	return executor.Limits{
+		Timeout:        time.Duration(cfg.CommandTimeoutSec) * time.Second,
+		MaxOutputBytes: cfg.MaxOutputBytes,
+	}
+}
 
 func newRunCmd(rf *rootFlags) *cobra.Command {
 	cmd := &cobra.Command{
@@ -100,11 +114,39 @@ func evaluatePolicy(resp prompt.Response, cfg *config.Config) policy.Decision {
 		userDanger = cfg.DangerPatterns
 		userSuspicious = cfg.SuspiciousPatterns
 	}
+	// Multi-step: combine per-step decisions; per-step checks re-run in execution.
+	if len(resp.Steps) > 0 {
+		combined := prompt.RiskLow
+		for _, step := range resp.Steps {
+			d := policy.Evaluate(step, resp.Risk, userDanger, userSuspicious)
+			if !d.Allowed {
+				return d
+			}
+			if riskOrder(d.Risk) > riskOrder(combined) {
+				combined = d.Risk
+			}
+		}
+		if cfg != nil && allowlisted(strings.Join(resp.Steps, "\n"), cfg.Allowlist) {
+			combined = prompt.RiskLow
+		}
+		return policy.Decision{Allowed: true, Risk: combined}
+	}
 	dec := policy.Evaluate(resp.Command, resp.Risk, userDanger, userSuspicious)
 	if dec.Allowed && cfg != nil && allowlisted(resp.Command, cfg.Allowlist) {
 		dec.Risk = prompt.RiskLow
 	}
 	return dec
+}
+
+func riskOrder(r prompt.Risk) int {
+	switch r {
+	case prompt.RiskHigh:
+		return 2
+	case prompt.RiskMedium:
+		return 1
+	default:
+		return 0
+	}
 }
 
 // allowlisted сообщает, входит ли команда в список всегда-безопасных.

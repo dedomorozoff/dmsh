@@ -99,18 +99,22 @@ type Config struct {
 	// RemoteAPIKey — ключ удалённого провайдера (Pollinations требует его
 	// для генерации). Пусто: запрос уходит без заголовка и сервер сам
 	// объяснит, что ключ нужен. Переменная окружения важнее файла.
-	RemoteAPIKey       string   `json:"remote_api_key,omitempty"`
-	SearchModel        string   `json:"search_model,omitempty"`
-	ToolsEnabled       bool     `json:"tools_enabled"`
-	Threads            int      `json:"threads"`
-	CtxSize            int      `json:"ctx_size"`
-	GPULayers          int      `json:"gpu_layers"`
-	MaxTokens          int      `json:"max_tokens"`
-	Temperature        float32  `json:"temperature"`
-	TopP               float32  `json:"top_p"`
-	Shell              string   `json:"shell"`
-	HistoryFile        string   `json:"history_file"`
-	AuditFile          string   `json:"audit_file"`
+	RemoteAPIKey string  `json:"remote_api_key,omitempty"`
+	SearchModel  string  `json:"search_model,omitempty"`
+	ToolsEnabled bool    `json:"tools_enabled"`
+	Threads      int     `json:"threads"`
+	CtxSize      int     `json:"ctx_size"`
+	GPULayers    int     `json:"gpu_layers"`
+	MaxTokens    int     `json:"max_tokens"`
+	Temperature  float32 `json:"temperature"`
+	TopP         float32 `json:"top_p"`
+	Shell        string  `json:"shell"`
+	HistoryFile  string  `json:"history_file"`
+	AuditFile    string  `json:"audit_file"`
+	// CommandTimeoutSec and MaxOutputBytes bound any command the model asks
+	// to run. Zero keeps the legacy unlimited behavior for old configs.
+	CommandTimeoutSec  int      `json:"command_timeout_sec,omitempty"`
+	MaxOutputBytes     int64    `json:"max_output_bytes,omitempty"`
 	DryRun             bool     `json:"dry_run"`
 	Mode               Mode     `json:"mode"`
 	ResumeSession      bool     `json:"resume_session"`
@@ -255,16 +259,18 @@ func Default() Config {
 		// RemoteModel намеренно пуст: дефолт зависит от провайдера
 		// (DefaultModelFor), и зашивать его сюда значило бы тащить Pollinations
 		// в Ollama. Validate подставляет нужный.
-		SearchModel: DefaultSearchModel,
-		Threads:     hw.CPUCores,
-		CtxSize:     4096,
-		GPULayers:   gpuLayers,
-		MaxTokens:   1024,
-		Temperature: 0.2,
-		TopP:        0.9,
-		Shell:       defaultShell(),
-		HistoryFile: defaultHistoryFile(),
-		AuditFile:   defaultAuditFile(),
+		SearchModel:       DefaultSearchModel,
+		Threads:           hw.CPUCores,
+		CtxSize:           4096,
+		GPULayers:         gpuLayers,
+		MaxTokens:         1024,
+		Temperature:       0.2,
+		TopP:              0.9,
+		Shell:             defaultShell(),
+		HistoryFile:       defaultHistoryFile(),
+		AuditFile:         defaultAuditFile(),
+		CommandTimeoutSec: 120,
+		MaxOutputBytes:    1024 * 1024,
 		// Безопасный дефолт: команды показываются, но не выполняются, пока
 		// пользователь явно не снимет dry-run (флаг --dry-run=false или
 		// настройка в конфиге). Совпадает с политикой AGENTS.md.
@@ -360,6 +366,9 @@ func (c *Config) Validate() error {
 
 	if c.Threads < 0 || c.CtxSize < 0 || c.GPULayers < 0 || c.MaxTokens < 0 {
 		return errors.New("threads, ctx_size, gpu_layers and max_tokens must be >= 0")
+	}
+	if c.CommandTimeoutSec < 0 || c.MaxOutputBytes < 0 {
+		return errors.New("command_timeout_sec and max_output_bytes must be >= 0")
 	}
 	if c.Temperature < 0 || c.Temperature > 2 {
 		return fmt.Errorf("temperature %.2f out of range [0, 2]", c.Temperature)

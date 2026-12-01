@@ -54,7 +54,7 @@ func TestCompletionModelPathSuggestsDownloadedModels(t *testing.T) {
 
 func TestCompletionConfigSetSuggestsKeys(t *testing.T) {
 	out := runComplete(t, "config", "set", "")
-	for _, want := range []string{"provider", "mode", "dry_run"} {
+	for _, want := range []string{"provider", "mode", "dry_run", "command_timeout_sec", "max_output_bytes"} {
 		if !completionHas(out, want) {
 			t.Fatalf("expected %q in config set key completions, got:\n%s", want, out)
 		}

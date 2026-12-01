@@ -28,11 +28,12 @@ const (
 	tuiSettings
 	tuiSetup
 	tuiModeMenu
-	tuiDirMenu  // выбор папки кликом по текущей папке в статусной строке
-	tuiTodoMenu // список задач модели с чекбоксами
-	tuiTerminal // терминал в окне приложения: экран занимает весь кадр
-	tuiRunning  // команда выполняется: ввод свободен, виден спиннер
-	tuiFind     // поиск по выводу: запрос в строке ввода, совпадения подсвечены
+	tuiDirMenu       // выбор папки кликом по текущей папке в статусной строке
+	tuiTodoMenu      // список задач модели с чекбоксами
+	tuiTerminal      // терминал в окне приложения: экран занимает весь кадр
+	tuiRunning       // команда выполняется: ввод свободен, виден спиннер
+	tuiFind          // поиск по выводу: запрос в строке ввода, совпадения подсвечены
+	tuiToolApproving // диалог подтверждения/вопроса из tool-цикла
 )
 
 type tuiModel struct {
@@ -73,6 +74,13 @@ type tuiModel struct {
 	// окно спрашивает «точно ли?», не объясняя, кто и почему.
 	confirmReason string
 	pendingResp   prompt.Response
+
+	// tool approval: диалог из tool-цикла. send — Program.Send в обёртке,
+	// указатель переживает копирование tuiModel по значению.
+	send            *sendHolder
+	pendingApproval *approvalRequest
+	approvalReply   chan approvalAnswer
+	approvalPrev    tuiState
 	// clarify ведёт диалог уточнений текущего запроса: модель не должна
 	// спрашивать одно и то же и не должна спрашивать бесконечно.
 	clarify clarification
@@ -318,6 +326,8 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleMouseWheel(msg)
 	case tea.PasteMsg:
 		return m.handlePaste(msg), nil
+	case toolApprovalMsg:
+		return m.openToolApproval(msg.req, msg.reply), nil
 	case tokenMsg:
 		if len(msg.text) > 0 {
 			m.streamed = true

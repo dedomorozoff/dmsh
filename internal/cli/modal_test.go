@@ -31,6 +31,16 @@ func modalCases() []struct {
 				policyDecisionLite{risk: prompt.RiskHigh, reason: "matched a danger pattern: recursive delete"},
 			)
 		}},
+		{"tool approval", func(m tuiModel) tuiModel {
+			return m.openToolApproval(approvalRequest{
+				Kind: approvalCommand, Text: "rm -f report.txt", Risk: prompt.RiskHigh, Reason: "danger pattern",
+			}, make(chan approvalAnswer, 1))
+		}},
+		{"tool ask", func(m tuiModel) tuiModel {
+			return m.openToolApproval(approvalRequest{
+				Kind: approvalAsk, Text: "Which database?", Choices: []string{"sqlite", "postgres"},
+			}, make(chan approvalAnswer, 1))
+		}},
 		{"todo", func(m tuiModel) tuiModel { return m.openTodoMenu() }},
 		{"todo filled", func(m tuiModel) tuiModel { return todoTuiWithTasks(3).openTodoMenu() }},
 	}

@@ -35,6 +35,10 @@ type Response struct {
 	Risk              Risk   `json:"risk_level,omitempty"`
 	NeedsConfirmation bool   `json:"needs_confirmation,omitempty"`
 	Question          string `json:"question,omitempty"`
+	// Steps is an optional ordered list of shell commands for a multi-step
+	// request. When present, intent=run_command may omit command; each step is
+	// executed in order through the same policy/confirmation/audit path.
+	Steps []string `json:"steps,omitempty"`
 }
 
 // Validate проверяет внутреннюю согласованность ответа и нормализует поля.
@@ -43,7 +47,7 @@ func (r *Response) Validate() error {
 	// so the response is still actionable instead of being rejected.
 	if r.Intent == "" {
 		switch {
-		case strings.TrimSpace(r.Command) != "":
+		case strings.TrimSpace(r.Command) != "" || len(r.Steps) > 0:
 			r.Intent = IntentRunCommand
 		case strings.TrimSpace(r.Question) != "":
 			r.Intent = IntentAskClarification
@@ -53,8 +57,13 @@ func (r *Response) Validate() error {
 	}
 	switch r.Intent {
 	case IntentRunCommand:
-		if strings.TrimSpace(r.Command) == "" {
+		if strings.TrimSpace(r.Command) == "" && len(r.Steps) == 0 {
 			return errors.New("intent=run_command, but command is empty")
+		}
+		for i, step := range r.Steps {
+			if strings.TrimSpace(step) == "" {
+				return fmt.Errorf("intent=run_command, but step %d is empty", i)
+			}
 		}
 		if r.Risk == "" {
 			r.Risk = RiskMedium
@@ -63,7 +72,7 @@ func (r *Response) Validate() error {
 			r.NeedsConfirmation = true
 		}
 	case IntentExplain:
-		if strings.TrimSpace(r.Explanation) == "" {
+		if strings.TrimSpace(r.Explanation) == "" && len(r.Steps) == 0 {
 			return errors.New("intent=explain, but explanation is empty")
 		}
 	case IntentAskClarification:

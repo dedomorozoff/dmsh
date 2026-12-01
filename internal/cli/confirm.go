@@ -92,9 +92,9 @@ func (m tuiModel) confirmRow(row int) string {
 	case confirmRowWhy:
 		return fitWidth(fmt.Sprintf("  why: %s%s%s", colorGray, m.confirmWhy(), colorReset), m.width)
 	case confirmRowRun:
-		return fmt.Sprintf("  %s[ run ]%s      %sy / Enter%s", colorYellow+colorBold, colorReset, colorGray, colorReset)
+		return fmt.Sprintf("  %s[ run ]%s      %sy%s", colorYellow+colorBold, colorReset, colorGray, colorReset)
 	case confirmRowCancel:
-		return fmt.Sprintf("  %s[ cancel ]%s    %sn / Esc%s", colorGray, colorReset, colorGray, colorReset)
+		return fmt.Sprintf("  %s[ cancel ]%s    %sn / Enter / Esc%s", colorGray, colorReset, colorGray, colorReset)
 	}
 	return ""
 }
@@ -107,10 +107,10 @@ func (m tuiModel) confirmRows() []string {
 	return rows
 }
 
-// confirmModal описывает окно подтверждения. Курсор стоит на «run»: вводом
-// он и выбирается (Enter = отмена, y = выполнить), и мышью.
+// confirmModal описывает окно подтверждения. Курсор стоит на безопасном
+// варианте: Enter отменяет, y выполняет, мышь выбирает кнопку явно.
 func (m tuiModel) confirmModal() modalBox {
-	return modalBox{title: confirmTitle, rows: m.confirmRows(), cursorX: 3, cursorY: confirmRowRun}
+	return modalBox{title: confirmTitle, rows: m.confirmRows(), cursorX: 3, cursorY: confirmRowCancel}
 }
 
 // openConfirm спрашивает пользователя перед запуском команды. Причина и риск
@@ -135,18 +135,16 @@ func (m tuiModel) handleConfirmKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 
 	switch strings.ToLower(msg.String()) {
-	case "y", "yes", "enter":
+	case "y", "yes":
 		return m.applyConfirm(true)
 	case "n", "no":
 		return m.applyConfirm(false)
-	case "ctrl+c", "esc", "escape":
+	case "enter", "ctrl+c", "esc", "escape":
 		return cancel()
 	}
 
 	switch msg.Code {
-	case tea.KeyEnter:
-		return m.applyConfirm(true)
-	case tea.KeyEscape:
+	case tea.KeyEnter, tea.KeyEscape:
 		return cancel()
 	}
 

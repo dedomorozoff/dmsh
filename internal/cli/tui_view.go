@@ -323,6 +323,8 @@ func (m tuiModel) modalBox() modalBox {
 		return m.dirMenuModal()
 	case tuiConfirming:
 		return m.confirmModal()
+	case tuiToolApproving:
+		return m.toolApprovalModal()
 	case tuiTodoMenu:
 		return m.todoModal()
 	}
