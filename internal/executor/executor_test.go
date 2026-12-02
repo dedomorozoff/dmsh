@@ -136,6 +136,23 @@ func TestRunLimitedTimesOut(t *testing.T) {
 	}
 }
 
+// Шелл — не единственный, кого надо гасить: `sleep & wait` оставляет
+// потомка, который держит унаследованный пайп. Если убить только шелл, Wait
+// ждёт потомка до конца и таймаут не соблюдается — этим падал CI.
+func TestRunLimitedKillsDescendants(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix: шелл оставляет sleep отдельным процессом")
+	}
+	start := time.Now()
+	res := RunLimited(context.Background(), "/bin/sh", "sleep 10 & wait", Limits{Timeout: 200 * time.Millisecond})
+	if !res.TimedOut {
+		t.Fatalf("result must be marked as timed out: %+v", res)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("descendant survived the timeout: %s", elapsed)
+	}
+}
+
 // Бесконечный вывод тоже должен обрываться, а не съедать память.
 func TestRunLimitedCapsOutput(t *testing.T) {
 	command := "yes xxxxxx"

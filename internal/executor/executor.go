@@ -19,6 +19,10 @@ type Limits struct {
 	MaxOutputBytes int64
 }
 
+// waitDelay ограничивает ожидание вывода после выхода процесса: потомок,
+// ушедший из группы (daemon), иначе держит пайп и Wait не дождётся EOF.
+const waitDelay = 500 * time.Millisecond
+
 // Result — итог выполнения команды.
 type Result struct {
 	ExitCode      int
@@ -146,6 +150,7 @@ func RunLimited(ctx context.Context, shell, command string, limits Limits) Resul
 	}
 	cmd.Stdout = out
 	cmd.Stderr = errOut
+	boundCommand(cmd)
 
 	err := cmd.Run()
 	ctxErr := stopCtx.Err()
@@ -187,6 +192,7 @@ func RunStream(ctx context.Context, shell, command string, onOut func(text strin
 		}))
 	}
 
+	boundCommand(cmd)
 	err := cmd.Run()
 	return Result{
 		Stdout:   stdout.String(),

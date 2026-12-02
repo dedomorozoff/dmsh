@@ -19,6 +19,7 @@ and this project aims to follow [Conventional Commits](https://www.conventionalc
 - Policy now derives a risk floor from the command itself; a model-supplied `risk_level: low` can no longer downgrade mutating or network commands.
 
 ### Fixed
+- Command timeouts now stop the whole process tree: `exec.CommandContext` killed only the shell, while its child kept the inherited pipe open and `Wait` blocked until that child exited (CI: `TestRunLimitedTimesOut`, `TestRunLimitedCapsOutput`). A bounded `WaitDelay` also covers descendants that leave the process group.
 - TUI confirmation: `Enter` cancels as documented (only `y` runs; mouse buttons are explicit). The modal default cursor now sits on "cancel".
 - Race in session statistics: auto-correction counter is now updated through the session mutex.
 - Updated the documented Go requirement to 1.26+.
