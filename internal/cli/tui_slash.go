@@ -16,7 +16,7 @@ import (
 // Mode switches come first so they are visible in the truncated menu.
 var slashCommands = []string{
 	"/mode", "/shell", "/help", "/clear", "/exit", "/quit",
-	"/history", "/cd", "/pwd", "/model", "/models", "/setup", "/settings", "/proxy", "/mouse", "/todo", "/plan", "/doc", "/stats", "/bind", "/alias", "/export", "/retry", "/search", "/copy", "/undo",
+	"/history", "/cd", "/pwd", "/model", "/models", "/setup", "/settings", "/proxy", "/mouse", "/todo", "/plan", "/doc", "/stats", "/bind", "/alias", "/export", "/retry", "/search", "/copy", "/undo", "/context", "/compact",
 }
 
 // slashDesc — one-line descriptions for the "/" menu.
@@ -40,6 +40,8 @@ var slashDesc = map[string]string{
 	"/alias":    "manage aliases",
 	"/history":  "recent commands",
 	"/undo":     "undo the last file change made by the model",
+	"/context":  "show context budget and token usage",
+	"/compact":  "summarize conversation into a compact note",
 	"/cd":       "change directory",
 	"/pwd":      "current directory",
 	"/clear":    "clear screen",
@@ -117,6 +119,15 @@ func (m tuiModel) handleSlash(line string) (tea.Model, tea.Cmd) {
 		m.showKeyBindings()
 	case line == "/stats":
 		m.showStats()
+	case line == "/context":
+		m.addLine(m.s.contextInfo(""))
+	case line == "/compact":
+		summary, err := m.s.compactTurns(context.Background())
+		if err != nil {
+			m.addLine(fmt.Sprintf("%s%s%s", colorRed, err, colorReset))
+		} else {
+			m.addLine(fmt.Sprintf("%s%s%s", colorGray, summary, colorReset))
+		}
 	case line == "/model":
 		m.showModel()
 	case line == "/models":

@@ -39,6 +39,8 @@ var paletteItems = []paletteItem{
 	{name: "/copy", label: "copy: last block of output", desc: "copy the last output block, or /copy N for the last N lines"},
 	{name: "/history", desc: "recent commands"},
 	{name: "/undo", desc: "undo the last file change made by the model"},
+	{name: "/context", desc: "show context budget and token usage"},
+	{name: "/compact", desc: "summarize conversation into a compact note"},
 	{name: "/retry", desc: "retry the last request"},
 	{name: "/alias", desc: "list or create aliases"},
 	{name: "/export", desc: "export the last command"},

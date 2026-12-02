@@ -30,7 +30,7 @@ func (s *session) askStream(ctx context.Context, mode, userInput string, out io.
 		UserRequest:  userInput,
 		Mode:         string(s.cfg.Mode),
 		StdinContext: s.stdinCtx,
-		RecentTurns:  s.turns,
+		RecentTurns:  s.turnsForPrompt(userInput),
 		Tools:        s.promptToolNames(),
 	}
 	system := prompt.BuildSystem(pctx)

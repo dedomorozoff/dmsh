@@ -360,6 +360,8 @@ command — the full text always goes to the audit log.
 | `/alias` | list aliases; `/alias name="request"`; `/alias -d name` |
 | `/history` | show history |
 | `/undo` | undo the last file change made by `write_file`/`edit_file` |
+| `/context` | show context budget and token usage |
+| `/compact` | summarize conversation into a compact note |
 | `/cd [path]` | change directory |
 | `/pwd` | show current directory |
 | `/clear` | clear screen |

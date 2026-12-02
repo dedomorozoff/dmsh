@@ -71,6 +71,14 @@ func handleSlash(line string, out io.Writer, s *session) (stop bool) {
 		} else {
 			fmt.Fprintf(out, "undone: %s\n", path)
 		}
+	case line == "/context":
+		fmt.Fprint(out, s.contextInfo(""))
+	case line == "/compact":
+		if summary, err := s.compactTurns(context.Background()); err != nil {
+			fmt.Fprintf(out, "%s%s%s\n", red, err, reset)
+		} else {
+			fmt.Fprintln(out, summary)
+		}
 	case line == "/audit":
 		printAuditLimit(out, cfg.AuditFile, 20)
 	case line == "/bind", line == "/bind keys":
