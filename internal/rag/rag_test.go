@@ -30,6 +30,25 @@ func testRoot(t *testing.T) string {
 	return root
 }
 
+func TestFTS5Available(t *testing.T) {
+	root := testRoot(t)
+	st, err := Open(filepath.Join(t.TempDir(), "docs.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	if !st.ftsAvailable {
+		t.Skip("SQLite FTS5 not available; lexical fallback active")
+	}
+	if _, err := st.Index(root); err != nil {
+		t.Fatal(err)
+	}
+	hits, err := st.searchFTS("proxy", 5)
+	if err != nil || len(hits) == 0 {
+		t.Fatalf("FTS5 search = %v, %v", hits, err)
+	}
+}
+
 func TestIndexAndSearch(t *testing.T) {
 	root := testRoot(t)
 	st, err := Open(filepath.Join(t.TempDir(), "docs.db"))

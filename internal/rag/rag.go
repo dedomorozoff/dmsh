@@ -1,6 +1,7 @@
 // Package rag indexes project documentation and retrieves the most relevant
-// chunks with file:line references. Ranking is lexical: the local llama engine
-// does not expose an embedding API yet, so an embedding hook is a follow-up.
+// chunks with file:line references. Ranking uses SQLite FTS5 bm25 with a
+// lexical fallback. Embedding-based rerank is a follow-up; the local llama
+// engine does not expose an embedding API yet.
 package rag
 
 import (
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	_ "modernc.org/sqlite"
@@ -35,7 +37,8 @@ type Hit struct {
 
 // Store owns the SQLite database. The driver is pure Go, so stub builds work.
 type Store struct {
-	db *sql.DB
+	db           *sql.DB
+	ftsAvailable bool
 }
 
 func Open(path string) (*Store, error) {
@@ -56,6 +59,12 @@ func Open(path string) (*Store, error) {
 	)`); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("rag schema: %w", err)
+	}
+	// FTS5 full-text index. If the driver lacks FTS5, fall back to lexical scan.
+	if _, err := db.Exec(`CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(file, line, text)`); err != nil {
+		s.ftsAvailable = false
+	} else {
+		s.ftsAvailable = true
 	}
 	return s, nil
 }
@@ -110,11 +119,24 @@ func (s *Store) Index(root string) (int, error) {
 	if _, err := tx.Exec("DELETE FROM chunks"); err != nil {
 		return 0, err
 	}
+	if s.ftsAvailable {
+		if _, err := tx.Exec("DELETE FROM fts"); err != nil {
+			return 0, err
+		}
+	}
 	stmt, err := tx.Prepare("INSERT INTO chunks (file, line, text) VALUES (?, ?, ?)")
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = stmt.Close() }()
+	var ftsStmt *sql.Stmt
+	if s.ftsAvailable {
+		ftsStmt, err = tx.Prepare("INSERT INTO fts (file, line, text) VALUES (?, ?, ?)")
+		if err != nil {
+			return 0, err
+		}
+		defer func() { _ = ftsStmt.Close() }()
+	}
 
 	count := 0
 	for _, path := range files {
@@ -137,6 +159,11 @@ func (s *Store) Index(root string) (int, error) {
 			if text != "" {
 				if _, err := stmt.Exec(rel, start+1, text); err != nil {
 					return 0, err
+				}
+				if ftsStmt != nil {
+					if _, err := ftsStmt.Exec(rel, strconv.Itoa(start+1), text); err != nil {
+						return 0, err
+					}
 				}
 				count++
 			}
@@ -169,9 +196,63 @@ func terms(s string) []string {
 	return out
 }
 
-// Search ranks chunks by term coverage with small bonuses for exact phrases
-// and file-name matches. Results carry file:line so they can be verified.
+// Search prefers SQLite FTS5 bm25 ranking, falling back to lexical scoring.
 func (s *Store) Search(query string, limit int) ([]Hit, error) {
+	if s.ftsAvailable {
+		if hits, err := s.searchFTS(query, limit); err == nil && len(hits) > 0 {
+			return hits, nil
+		}
+	}
+	return s.searchLexical(query, limit)
+}
+
+func (s *Store) searchFTS(query string, limit int) ([]Hit, error) {
+	match := buildMatchQuery(query)
+	if match == "" {
+		return nil, nil
+	}
+	if limit <= 0 {
+		limit = 5
+	}
+	rows, err := s.db.Query(`SELECT file, CAST(line AS INTEGER), text FROM fts WHERE fts MATCH ? ORDER BY bm25(fts) LIMIT ?`, match, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var hits []Hit
+	for rows.Next() {
+		var h Hit
+		if err := rows.Scan(&h.File, &h.Line, &h.Text); err != nil {
+			return nil, err
+		}
+		hits = append(hits, h)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return hits, nil
+}
+
+func buildMatchQuery(query string) string {
+	words := terms(query)
+	if len(words) == 0 {
+		return ""
+	}
+	quoted := make([]string, 0, len(words))
+	seen := map[string]bool{}
+	for _, w := range words {
+		if seen[w] {
+			continue
+		}
+		seen[w] = true
+		quoted = append(quoted, `"`+strings.ReplaceAll(w, `"`, `""`)+`"`)
+	}
+	return strings.Join(quoted, " OR ")
+}
+
+// searchLexical ranks chunks by term coverage with small bonuses for exact
+// phrases and file-name matches. Results carry file:line so they can be verified.
+func (s *Store) searchLexical(query string, limit int) ([]Hit, error) {
 	words := terms(query)
 	if len(words) == 0 {
 		return nil, nil

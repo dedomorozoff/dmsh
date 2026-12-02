@@ -8,6 +8,7 @@ and this project aims to follow [Conventional Commits](https://www.conventionalc
 ## [Unreleased]
 
 ### Added
+- `internal/rag` SQLite FTS5 full-text indexing with `bm25` ranking; lexical fallback when FTS5 is unavailable.
 - Context budgeting: `RecentTurns` trimmed by approximate token budget from `ctx_size`/`max_tokens`; `/context` shows budget and token usage; `/compact` summarizes conversation into one compact turn.
 - Optional `steps` array in the JSON contract: ordered shell commands for multi-step requests; `command` may be omitted; executed one at a time through the same policy/confirmation/audit path; `/plan` and `dmsh plan` accept `steps`.
 - `write_file`, `edit_file` and `apply_patch` (unified diff) tools: sandboxed to allowed roots, `.git`/symlink refusal, atomic writes, exact search/replace with `replace_all`, diff preview in the confirmation modal, policy/audit, dry-run refusal, in-memory undo with `/undo`.
