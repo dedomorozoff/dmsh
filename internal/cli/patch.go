@@ -9,6 +9,52 @@ import (
 
 var hunkHeader = regexp.MustCompile(`^@@\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@`)
 
+// filePatch is one file section of a unified diff.
+type filePatch struct {
+	Path  string
+	Patch string
+}
+
+// splitFilePatches splits a multi-file unified diff on `--- a/...` headers.
+// `+++ b/...` sets the target path; `a/` and `b/` prefixes are stripped.
+func splitFilePatches(patch string) []filePatch {
+	lines := strings.Split(patch, "\n")
+	var sections []filePatch
+	cur := -1
+	for _, line := range lines {
+		if strings.HasPrefix(line, "--- ") {
+			sections = append(sections, filePatch{Path: extractPatchPath(line[4:])})
+			cur = len(sections) - 1
+			continue
+		}
+		if cur < 0 {
+			continue
+		}
+		if strings.HasPrefix(line, "+++ ") {
+			if p := extractPatchPath(line[4:]); p != "" {
+				sections[cur].Path = p
+			}
+			continue
+		}
+		sections[cur].Patch += line + "\n"
+	}
+	return sections
+}
+
+func extractPatchPath(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "/dev/null" {
+		return ""
+	}
+	if i := strings.IndexByte(s, '\t'); i >= 0 {
+		s = s[:i]
+	}
+	if strings.HasPrefix(s, "a/") || strings.HasPrefix(s, "b/") {
+		s = s[2:]
+	}
+	return s
+}
+
 // applyUnifiedPatch применяет unified diff к одному файлу. Поддерживает
 // контекстные строки, `---/+++`, `\ No newline at end of file`. Несовпадение
 // контекста/удаления — ошибка, чтобы патч не «применился» вслепую.

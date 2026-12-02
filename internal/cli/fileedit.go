@@ -267,6 +267,13 @@ func (s *session) runApplyPatchTool(ctx context.Context, call llm.ToolCall, out 
 	if err := json.Unmarshal([]byte(orEmptyToolArgs(call.Arguments)), &args); err != nil {
 		return tools.EncodeResult(tools.Result{OK: false, Error: "invalid arguments: " + err.Error()})
 	}
+	if strings.TrimSpace(args.Patch) == "" {
+		return tools.EncodeResult(tools.Result{OK: false, Error: "patch must not be empty"})
+	}
+	// Multi-file unified diff: no explicit `path`, sections name their files.
+	if strings.TrimSpace(args.Path) == "" {
+		return s.applyMultiFilePatch(ctx, args.Patch, out)
+	}
 	abs, err := s.resolveEditPath(args.Path)
 	if err != nil {
 		s.audit(args.Path, "tool", s.filePatchDecision(false, err.Error()), executor.Result{})
@@ -275,9 +282,6 @@ func (s *session) runApplyPatchTool(ctx context.Context, call llm.ToolCall, out 
 	if err := s.fileEditAllowed(); err != nil {
 		s.audit(abs, "tool", s.filePatchDecision(false, err.Error()), executor.Result{})
 		return tools.EncodeResult(tools.Result{OK: false, Error: err.Error()})
-	}
-	if strings.TrimSpace(args.Patch) == "" {
-		return tools.EncodeResult(tools.Result{OK: false, Error: "patch must not be empty"})
 	}
 
 	data, err := os.ReadFile(abs)
@@ -308,6 +312,71 @@ func (s *session) runApplyPatchTool(ctx context.Context, call llm.ToolCall, out 
 	s.pushUndo(undoEntry{Path: abs, Original: append([]byte(nil), data...), Created: false})
 	s.audit(abs, "tool", s.filePatchDecision(true, "apply_patch"), executor.Result{})
 	return tools.EncodeResult(tools.Result{OK: true, Content: "patched " + display})
+}
+
+type pendingFilePatch struct {
+	abs        string
+	display    string
+	original   []byte
+	newContent string
+	mode       os.FileMode
+}
+
+// applyMultiFilePatch применяет multi-file unified diff. Сначала проверяет
+// все файлы (sandbox + что патч применяется), и только потом пишет, чтобы
+// не оставить половину изменённой.
+func (s *session) applyMultiFilePatch(ctx context.Context, patch string, out io.Writer) string {
+	if err := s.fileEditAllowed(); err != nil {
+		return tools.EncodeResult(tools.Result{OK: false, Error: err.Error()})
+	}
+	sections := splitFilePatches(patch)
+	if len(sections) == 0 {
+		return tools.EncodeResult(tools.Result{OK: false, Error: "no file sections in patch; include `--- a/file` and `+++ b/file` headers"})
+	}
+	cwd, _ := os.Getwd()
+	pending := make([]pendingFilePatch, 0, len(sections))
+	for _, sec := range sections {
+		if strings.TrimSpace(sec.Path) == "" {
+			return tools.EncodeResult(tools.Result{OK: false, Error: "file section has no target path"})
+		}
+		abs, err := s.resolveEditPath(sec.Path)
+		if err != nil {
+			s.audit(sec.Path, "tool", s.filePatchDecision(false, err.Error()), executor.Result{})
+			return tools.EncodeResult(tools.Result{OK: false, Error: err.Error()})
+		}
+		data, err := os.ReadFile(abs)
+		if err != nil {
+			return tools.EncodeResult(tools.Result{OK: false, Error: "read " + abs + ": " + err.Error()})
+		}
+		newContent, err := applyUnifiedPatch(string(data), sec.Patch)
+		if err != nil {
+			return tools.EncodeResult(tools.Result{OK: false, Error: "patch does not apply to " + sec.Path + ": " + err.Error()})
+		}
+		mode := os.FileMode(0o644)
+		if info, err := os.Stat(abs); err == nil {
+			mode = info.Mode().Perm()
+		}
+		pending = append(pending, pendingFilePatch{
+			abs: abs, display: fileDisplay(cwd, abs), original: append([]byte(nil), data...), newContent: newContent, mode: mode,
+		})
+	}
+
+	label := fmt.Sprintf("%d files", len(pending))
+	if len(pending) == 1 {
+		label = pending[0].display
+	}
+	if err := s.approveFilePatch(ctx, label, patch, out); err != nil {
+		return tools.EncodeResult(tools.Result{OK: false, Error: err.Error()})
+	}
+	for _, p := range pending {
+		if err := fsutil.WriteAtomic(p.abs, []byte(p.newContent), p.mode); err != nil {
+			s.audit(p.abs, "tool", s.filePatchDecision(false, err.Error()), executor.Result{})
+			return tools.EncodeResult(tools.Result{OK: false, Error: "write " + p.abs + ": " + err.Error()})
+		}
+		s.pushUndo(undoEntry{Path: p.abs, Original: append([]byte(nil), p.original...), Created: false})
+		s.audit(p.abs, "tool", s.filePatchDecision(true, "apply_patch"), executor.Result{})
+	}
+	return tools.EncodeResult(tools.Result{OK: true, Content: "patched " + label})
 }
 
 func orEmptyToolArgs(raw string) string {

@@ -399,9 +399,9 @@ func ApplyPatchSpec() llm.ToolSpec {
 			},
 			"patch": map[string]any{
 				"type":        "string",
-				"description": "Unified diff (one or more @@ hunks) for this file.",
+				"description": "Unified diff (one or more @@ hunks) for this file, or a multi-file diff with `--- a/file`/`+++ b/file` sections.",
 			},
-		}, "path", "patch"),
+		}, "patch"),
 	}
 }
 

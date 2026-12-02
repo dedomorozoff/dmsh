@@ -187,6 +187,31 @@ func TestApplyPatchToolAppliesUnifiedDiff(t *testing.T) {
 	}
 }
 
+func TestApplyPatchToolAppliesMultiFileDiff(t *testing.T) {
+	ap := &recordingApprover{answer: approvalAnswer{OK: true}}
+	s, dir := newFileEditSession(t, ap)
+	s.tools.Register(tools.ApplyPatchSpec(), func(context.Context, string) (string, error) { return "", nil })
+	a := filepath.Join(dir, "a.txt")
+	b := filepath.Join(dir, "b.txt")
+	os.WriteFile(a, []byte("hello\nworld\n"), 0o644)
+	os.WriteFile(b, []byte("foo\nbar\n"), 0o644)
+
+	patch := "--- a/" + filepath.ToSlash(a) + "\n+++ b/" + filepath.ToSlash(a) + "\n@@ -1,2 +1,2 @@\n hello\n-world\n+Go\n" +
+		"--- a/" + filepath.ToSlash(b) + "\n+++ b/" + filepath.ToSlash(b) + "\n@@ -1,2 +1,2 @@\n foo\n-bar\n+baz\n"
+	args, _ := json.Marshal(map[string]string{"patch": patch})
+	call := llm.ToolCall{ID: "p1", Name: tools.NameApplyPatch, Arguments: string(args)}
+	var out strings.Builder
+	res := decodeToolResult(t, s.runApplyPatchTool(context.Background(), call, &out))
+	if !res.OK {
+		t.Fatalf("multi-file apply_patch failed: %+v", res)
+	}
+	da, _ := os.ReadFile(a)
+	db, _ := os.ReadFile(b)
+	if string(da) != "hello\nGo\n" || string(db) != "foo\nbaz\n" {
+		t.Fatalf("a=%q b=%q", da, db)
+	}
+}
+
 func TestSlashUndoCallsUndoLast(t *testing.T) {
 	ap := &recordingApprover{answer: approvalAnswer{OK: true}}
 	s, dir := newFileEditSession(t, ap)
