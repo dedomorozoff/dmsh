@@ -19,6 +19,8 @@ and this project aims to follow [Conventional Commits](https://www.conventionalc
 - Policy now derives a risk floor from the command itself; a model-supplied `risk_level: low` can no longer downgrade mutating or network commands.
 
 ### Fixed
+- Windows: a cancelled or timed-out command is killed as a whole process tree (Toolhelp snapshot instead of spawning `taskkill.exe`, which cost seconds on a cold runner); the timeout tests no longer measure process start-up.
+- File sandbox: `write_file`/`edit_file`/`apply_patch` resolve the nearest existing parent of a not-yet-created path, so a new file under an 8.3 short path (`RUNNER~1`) or behind a symlink is judged by its real location.
 - Command timeouts now stop the whole process tree: `exec.CommandContext` killed only the shell, while its child kept the inherited pipe open and `Wait` blocked until that child exited (CI: `TestRunLimitedTimesOut`, `TestRunLimitedCapsOutput`). A bounded `WaitDelay` also covers descendants that leave the process group.
 - TUI confirmation: `Enter` cancels as documented (only `y` runs; mouse buttons are explicit). The modal default cursor now sits on "cancel".
 - Race in session statistics: auto-correction counter is now updated through the session mutex.

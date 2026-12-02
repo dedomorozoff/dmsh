@@ -121,17 +121,19 @@ func TestRunStreamRejectsEmptyCommand(t *testing.T) {
 
 // Команда модели не должна вешать шелл: лимит времени завершает её и
 // помечает результат, чтобы диагноз попал в аудит и ответ модели.
+// Запас в 10с — на холодный старт процесса в CI: важно, что команда не
+// дожидается своих 30с, а не сколько стоит CreateProcess.
 func TestRunLimitedTimesOut(t *testing.T) {
-	command := "sleep 5"
+	command := "sleep 30"
 	if runtime.GOOS == "windows" {
-		command = "Start-Sleep -Seconds 5"
+		command = "Start-Sleep -Seconds 30"
 	}
 	start := time.Now()
 	res := RunLimited(context.Background(), testShell(), command, Limits{Timeout: 100 * time.Millisecond})
 	if !res.TimedOut {
 		t.Fatalf("result must be marked as timed out: %+v", res)
 	}
-	if elapsed := time.Since(start); elapsed > 3*time.Second {
+	if elapsed := time.Since(start); elapsed > 10*time.Second {
 		t.Fatalf("command ran for %s after a 100ms timeout", elapsed)
 	}
 }

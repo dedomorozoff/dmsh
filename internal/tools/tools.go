@@ -153,7 +153,7 @@ func normalizeRoots(roots []string) []string {
 			continue
 		}
 		abs = filepath.Clean(abs)
-		if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		if resolved, err := resolvePath(abs); err == nil {
 			abs = resolved
 		}
 		key := pathKey(abs)
@@ -164,6 +164,29 @@ func normalizeRoots(roots []string) []string {
 		out = append(out, abs)
 	}
 	return out
+}
+
+// resolvePath раскрывает симлинки и короткие (8.3) имена Windows у пути,
+// которого может ещё не быть: разрешается ближайший существующий родитель.
+// Без этого write_file в новый файл не проходил проверку корней, когда
+// %TEMP% на Windows приходит в коротком виде (RUNNER~1).
+func resolvePath(path string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err == nil {
+		return resolved, nil
+	}
+	if !os.IsNotExist(err) {
+		return "", err
+	}
+	parent := filepath.Dir(path)
+	if parent == path {
+		return path, nil
+	}
+	resolvedParent, err := resolvePath(parent)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(resolvedParent, filepath.Base(path)), nil
 }
 
 func pathKey(path string) string {
@@ -183,11 +206,11 @@ func (r *Registry) checkPath(path string) error {
 		return fmt.Errorf("resolve path: %w", err)
 	}
 	abs = filepath.Clean(abs)
-	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
-		abs = resolved
-	} else if !os.IsNotExist(err) {
+	resolved, err := resolvePath(abs)
+	if err != nil {
 		return fmt.Errorf("resolve path: %w", err)
 	}
+	abs = resolved
 	for _, root := range r.roots {
 		if withinRoot(abs, root) {
 			return nil

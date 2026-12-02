@@ -10,6 +10,39 @@ import (
 	"testing"
 )
 
+// Новый файл за симлинком, который ведёт из корня наружу, должен быть
+// отвергнут: файла ещё нет, поэтому проверяется ближайший существующий
+// родитель — иначе проверка корней обходится симлинком.
+func TestNewFileBehindSymlinkOutsideRootIsBlocked(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	r := NewRegistry().Restrict(root)
+	if err := r.CheckPath(filepath.Join(link, "new.txt")); err == nil {
+		t.Fatal("a new file behind a symlink leaving the root must be refused")
+	}
+}
+
+// Симлинк внутри корня не мешает: новый файл за ним остаётся в корне.
+func TestNewFileBehindSymlinkInsideRootIsAllowed(t *testing.T) {
+	root := t.TempDir()
+	real := filepath.Join(root, "real")
+	if err := os.Mkdir(real, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	r := NewRegistry().Restrict(root)
+	if err := r.CheckPath(filepath.Join(link, "new.txt")); err != nil {
+		t.Fatalf("new file through a link inside the root: %v", err)
+	}
+}
+
 func TestReadFileOutsideRootsIsBlocked(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()

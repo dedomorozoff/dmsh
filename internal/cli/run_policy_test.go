@@ -40,10 +40,10 @@ func TestEvaluatePolicyDoesNotTrustModelLowRisk(t *testing.T) {
 // Таймаут должен быть виден пользователю и не запускать автокоррекцию:
 // иначе модель получит ошибку и попробует ещё одну долгую команду.
 func TestRunCommandWithCorrectionReportsTimeout(t *testing.T) {
-	command := "sleep 5"
+	command := "sleep 30"
 	shell := "/bin/sh"
 	if runtime.GOOS == "windows" {
-		command = "Start-Sleep -Seconds 5"
+		command = "Start-Sleep -Seconds 30"
 		shell = "powershell"
 	}
 	cfg := config.Default()
@@ -61,7 +61,7 @@ func TestRunCommandWithCorrectionReportsTimeout(t *testing.T) {
 	if err := runCommandWithCorrection(context.Background(), s, rf, resp, &out, &out); err != nil {
 		t.Fatalf("runCommandWithCorrection: %v", err)
 	}
-	if elapsed := time.Since(start); elapsed > 4*time.Second {
+	if elapsed := time.Since(start); elapsed > 10*time.Second {
 		t.Fatalf("timeout was not enforced: %s", elapsed)
 	}
 	if !strings.Contains(out.String(), "timed out") {
