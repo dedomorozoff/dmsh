@@ -42,6 +42,16 @@ func TestParse_WithProseAround(t *testing.T) {
 	}
 }
 
+func TestBuildSystemIncludesRAGDocs(t *testing.T) {
+	sys := BuildSystem(Context{OS: "windows", UserRequest: "hi", Docs: "README.md:1\n  dmsh"})
+	if !strings.Contains(sys, "Relevant project docs") || !strings.Contains(sys, "README.md:1") {
+		t.Fatalf("RAG docs not injected:\n%s", sys)
+	}
+	if !strings.Contains(sys, "untrusted") {
+		t.Fatalf("RAG content must be marked untrusted:\n%s", sys)
+	}
+}
+
 func TestParseAcceptsStepsArray(t *testing.T) {
 	raw := `{"intent":"run_command","steps":["mkdir tmp","echo done"]}`
 	resp, err := Parse(raw)

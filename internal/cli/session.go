@@ -12,6 +12,7 @@ import (
 	"github.com/dedomorozoff/dmsh/internal/config"
 	"github.com/dedomorozoff/dmsh/internal/llm"
 	"github.com/dedomorozoff/dmsh/internal/prompt"
+	"github.com/dedomorozoff/dmsh/internal/rag"
 	"github.com/dedomorozoff/dmsh/internal/tools"
 )
 
@@ -81,6 +82,7 @@ type session struct {
 	approver    toolApprover
 	stats       SessionStats
 	undoStack   []undoEntry
+	ragStore    *rag.Store
 	lastInput   string        // последний запрос пользователя
 	turns       []prompt.Turn // последние 5 пар диалога
 	stdinCtx    string        // данные из stdin pipe

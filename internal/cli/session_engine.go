@@ -251,6 +251,10 @@ func (s *session) close() {
 	if s.engine != nil {
 		_ = s.engine.Close()
 	}
+	if s.ragStore != nil {
+		_ = s.ragStore.Close()
+		s.ragStore = nil
+	}
 	if s.searchEngine != nil {
 		_ = s.searchEngine.Close()
 		s.searchEngine = nil
