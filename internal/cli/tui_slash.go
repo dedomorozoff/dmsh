@@ -31,7 +31,7 @@ var slashDesc = map[string]string{
 	"/proxy":    "shortcut for /settings",
 	"/mouse":    "toggle mouse UI / native text selection and copy",
 	"/todo":     "the model's task list: click a task to mark it done",
-	"/plan":     "plan: /plan <request>, review in /todo, then /plan run",
+	"/plan":     "plan: /plan <request>, review in /todo, then /plan run or /plan resume",
 	"/doc":      "search project documentation (README, docs) with file:line refs",
 	"/stats":    "session statistics",
 	"/search":   "search the output (Ctrl+F), F3 for the next match",
@@ -144,7 +144,10 @@ func (m tuiModel) handleSlash(line string) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m.openTodoMenu(), nil
-	case line == "/plan run":
+	case line == "/plan run", line == "/plan resume":
+		if line == "/plan resume" {
+			m.s.loadPlan()
+		}
 		if m.planRunning {
 			m.addLine(fmt.Sprintf("%sa plan is already running%s", colorYellow, colorReset))
 			return m, nil

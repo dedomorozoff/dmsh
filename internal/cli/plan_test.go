@@ -89,6 +89,34 @@ func TestFillPlanReplacesOldChecklist(t *testing.T) {
 	}
 }
 
+func TestSaveAndLoadPlan(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("AppData", t.TempDir())
+	s := &session{todos: tools.NewTodoStore(), sessionName: "p"}
+	if _, err := s.todos.Add("step one"); err != nil {
+		t.Fatal(err)
+	}
+	s.todos.Done(1)
+	if _, err := s.todos.Add("step two"); err != nil {
+		t.Fatal(err)
+	}
+	s.savePlan()
+
+	s2 := &session{todos: tools.NewTodoStore(), sessionName: "p"}
+	s2.loadPlan()
+	items := s2.todos.Items()
+	if len(items) != 2 || !items[0].Done || items[1].Done {
+		t.Fatalf("loaded plan = %+v", items)
+	}
+	if _, err := s2.todos.Add("step three"); err != nil {
+		t.Fatalf("add after restore: %v", err)
+	}
+	if s2.todos.Open() != 2 {
+		t.Fatalf("open after restore+add = %d", s2.todos.Open())
+	}
+}
+
 func TestExecutePlanDryRun(t *testing.T) {
 	eng := &captureEngine{tokens: []string{`{"intent":"run_command","command":"echo hi","risk_level":"low"}`}}
 	s := newToolSession(t, eng)
@@ -103,6 +131,34 @@ func TestExecutePlanDryRun(t *testing.T) {
 	}
 	if s.todos.Open() != 1 {
 		t.Fatal("dry-run steps must stay open")
+	}
+}
+
+func TestPlanResumeRunsOpenSteps(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("AppData", t.TempDir())
+	eng := &captureEngine{tokens: []string{`{"intent":"run_command","command":"echo hi","risk_level":"low"}`}}
+	s := newToolSession(t, eng)
+	s.cfg.DryRun = true
+	if _, err := fillPlan(s, []string{"say hi"}); err != nil {
+		t.Fatal(err)
+	}
+	m := newTestTui()
+	m.s = s
+	m.rf = &rootFlags{cfg: s.cfg}
+	defer s.close()
+
+	_, cmd := m.handleSlash("/plan resume")
+	if cmd == nil {
+		t.Fatal("/plan resume must return a command")
+	}
+	msg, ok := cmd().(planRunDoneMsg)
+	if !ok || msg.err != nil {
+		t.Fatalf("planRunDoneMsg = %#v", msg)
+	}
+	if msg.executed != 1 {
+		t.Fatalf("executed = %d, want 1", msg.executed)
 	}
 }
 

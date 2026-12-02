@@ -265,6 +265,7 @@ func (s *session) close() {
 	// Save history
 	_ = s.saveHistory()
 	s.saveTurns()
+	s.savePlan()
 }
 
 // setRemoteModel меняет модель удалённого провайдера: имя модели зашито в

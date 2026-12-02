@@ -13,6 +13,7 @@ import (
 	"github.com/dedomorozoff/dmsh/internal/policy"
 	"github.com/dedomorozoff/dmsh/internal/prompt"
 	"github.com/dedomorozoff/dmsh/internal/redact"
+	"github.com/dedomorozoff/dmsh/internal/tools"
 )
 
 // historyEntries возвращает историю для показа: сначала она уже накоплена в
@@ -174,6 +175,49 @@ func sessionFileNamed(name string) string {
 		return filepath.Join(dir, "dmsh", "session.json")
 	}
 	return filepath.Join(dir, "dmsh", "sessions", name+".json")
+}
+
+func planFileNamed(name string) string {
+	base := sessionFileNamed(name)
+	if base == "" {
+		return ""
+	}
+	return strings.TrimSuffix(base, ".json") + ".plan.json"
+}
+
+// savePlan persists the current todo/plan list so `/plan resume` works later.
+func (s *session) savePlan() {
+	if s.todos == nil {
+		return
+	}
+	path := planFileNamed(s.sessionName)
+	if path == "" {
+		return
+	}
+	data, err := json.Marshal(s.todos.Items())
+	if err != nil {
+		return
+	}
+	_ = fsutil.WritePrivate(path, data)
+}
+
+func (s *session) loadPlan() {
+	if s.todos == nil {
+		return
+	}
+	path := planFileNamed(s.sessionName)
+	if path == "" {
+		return
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	var items []tools.TodoItem
+	if json.Unmarshal(data, &items) != nil {
+		return
+	}
+	s.todos.Restore(items)
 }
 
 func sanitizeSessionName(name string) string {

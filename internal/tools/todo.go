@@ -83,6 +83,22 @@ func (s *TodoStore) Set(id int, done bool) (TodoItem, bool) {
 	return TodoItem{}, false
 }
 
+// Restore replaces the list (used to reload a persisted plan).
+func (s *TodoStore) Restore(items []TodoItem) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.items = append([]TodoItem(nil), items...)
+	maxID := 0
+	for _, it := range s.items {
+		if it.ID > maxID {
+			maxID = it.ID
+		}
+	}
+	if s.next <= maxID {
+		s.next = maxID + 1
+	}
+}
+
 // Clear удаляет все задачи.
 func (s *TodoStore) Clear() int {
 	s.mu.Lock()

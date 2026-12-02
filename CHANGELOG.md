@@ -8,6 +8,7 @@ and this project aims to follow [Conventional Commits](https://www.conventionalc
 ## [Unreleased]
 
 ### Added
+- `/plan resume`: persisted plan (`<session>.plan.json`) restores open steps and runs them; `/plan run` unchanged.
 - `internal/rag` SQLite FTS5 full-text indexing with `bm25` ranking; lexical fallback when FTS5 is unavailable; top-k relevant docs auto-injected into the system prompt (`prompt.Context.Docs`, `session.ragContext`), marked untrusted.
 - Context budgeting: `RecentTurns` trimmed by approximate token budget from `ctx_size`/`max_tokens`; `/context` shows budget and token usage; `/compact` summarizes conversation into one compact turn.
 - Optional `steps` array in the JSON contract: ordered shell commands for multi-step requests; `command` may be omitted; executed one at a time through the same policy/confirmation/audit path; `/plan` and `dmsh plan` accept `steps`.

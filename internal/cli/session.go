@@ -158,6 +158,7 @@ func (s *session) setSessionName(name string) {
 	s.sessionName = sanitizeSessionName(name)
 	s.turns = nil
 	s.loadTurns()
+	s.loadPlan()
 	if s.sessionName != "" {
 		s.debugf("session name=%s turns=%d", s.sessionName, len(s.turns))
 	}
