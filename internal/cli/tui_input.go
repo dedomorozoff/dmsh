@@ -60,19 +60,19 @@ func (m tuiModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// строке врали бы в половине экранов.
 	// F1 матчится и по коду, и по строке: часть терминалов присылает
 	// shift+f1. Палитра не исключается — help нужен из любого экрана.
-	if msg.Code == tea.KeyF1 || msg.Keystroke() == "f1" {
+	if msg.Code == tea.KeyF1 || hotkey(msg) == "f1" {
 		// В режиме терминала транскрипта не видно: справка открывается ценой
 		// выхода из терминала, и об этом сказано прямо.
 		m = m.stopTerminal("(terminal session closed to show help)")
 		m.showHelp()
 		return m, nil
 	}
-	if msg.Keystroke() == "ctrl+q" {
+	if hotkey(msg) == "ctrl+q" {
 		return m.quitTui()
 	}
 	// Палитра открывается отовсюду, где бы ни был курсор: статусная строка
 	// обещает её на каждом экране, а в терминале Ctrl+P ушёл бы в оболочку.
-	if msg.Keystroke() == "ctrl+p" && m.state != tuiPalette {
+	if hotkey(msg) == "ctrl+p" && m.state != tuiPalette {
 		return m.openPalette(), nil
 	}
 	if m.state == tuiPalette {
@@ -128,7 +128,7 @@ func (m tuiModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.handleModelMenuKey(msg)
 	}
 	if m.streaming {
-		if msg.Code == tea.KeyEsc || msg.String() == "ctrl+c" {
+		if msg.Code == tea.KeyEsc || hotkey(msg) == "ctrl+c" {
 			if m.streamCancel != nil {
 				m.streamCancel()
 				m.streamCancel = nil
@@ -144,7 +144,7 @@ func (m tuiModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	// Фоновая команда идёт: Esc/Ctrl+C отменяет её, остальной ввод свободен.
 	if m.running {
-		if msg.Code == tea.KeyEsc || msg.String() == "ctrl+c" {
+		if msg.Code == tea.KeyEsc || hotkey(msg) == "ctrl+c" {
 			m.cancelCommand()
 			m.state = tuiIdle
 			m.addLine(fmt.Sprintf("%s^C (command cancelled)%s", colorYellow, colorReset))
@@ -208,7 +208,7 @@ func (m tuiModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.scrollBy(m.height - 3)
 		return m, nil
 	}
-	switch msg.Keystroke() {
+	switch hotkey(msg) {
 	case "ctrl+a":
 		m.cursorPos = 0
 	case "ctrl+e":
@@ -270,7 +270,7 @@ func (m tuiModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.input = deleteWordForward(m.input, &m.cursorPos)
 	default:
 		if m.showActionBar() {
-			ks := strings.ToLower(msg.Keystroke())
+			ks := hotkey(msg)
 			for i, key := range actionBarKeys {
 				if key == ks {
 					return m.runActionBar(i)
@@ -450,14 +450,14 @@ func (m tuiModel) handleQuestionKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.state = tuiStreaming
 		return m.submitToLLMEcho(followUp, answer)
 	}
-	if msg.String() == "ctrl+c" || msg.Code == tea.KeyEsc {
+	if hotkey(msg) == "ctrl+c" || msg.Code == tea.KeyEsc {
 		m.state = tuiIdle
 		m.input = ""
 		m.cursorPos = 0
 		m.addLine("(cancelled)")
 		return m, nil
 	}
-	if msg.Code == tea.KeyBackspace || msg.Keystroke() == "ctrl+h" {
+	if msg.Code == tea.KeyBackspace || hotkey(msg) == "ctrl+h" {
 		m.deleteBackward()
 		return m, nil
 	}

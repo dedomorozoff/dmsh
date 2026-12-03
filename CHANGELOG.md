@@ -7,6 +7,9 @@ and this project aims to follow [Conventional Commits](https://www.conventionalc
 
 ## [Unreleased]
 
+### Fixed
+- Keyboard shortcuts no longer depend on the active layout: the key is matched by its PC-101 position, so `Ctrl+З` opens the palette like `Ctrl+P`, `Alt+К` retries like `Alt+R`, and `н`/`т` answer the confirmation window like `y`/`n`. Terminal mode sends the control byte (`Ctrl+С` = `0x03`) instead of the layout's letter.
+
 ## [0.7.0] - 2026-12-03
 
 ### Added

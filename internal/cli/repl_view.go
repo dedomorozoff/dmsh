@@ -286,6 +286,7 @@ func showKeyBindings(out io.Writer) {
 	fmt.Fprintf(out, "  %sCtrl+O%s     — model menu (install / switch on the fly)\n", yellow, reset)
 	fmt.Fprintf(out, "  %sCtrl+Q%s     — exit\n", yellow, reset)
 	fmt.Fprintf(out, "  %sF1%s         — this help\n", yellow, reset)
+	fmt.Fprintf(out, "  %sLayout%s     — shortcuts follow the key, not the letter (Ctrl+З = Ctrl+P)\n", yellow, reset)
 	fmt.Fprintf(out, "\n%sModes:%s\n", bold, reset)
 	fmt.Fprintf(out, "  %sShift+Tab%s  — cycle modes (ai → help → terminal)\n", yellow, reset)
 	fmt.Fprintf(out, "  %s/mode ai%s   — AI mode (auto-execute)\n", yellow, reset)

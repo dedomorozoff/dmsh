@@ -20,7 +20,7 @@ func (m tuiModel) startSearch() (tea.Model, tea.Cmd) {
 }
 
 func (m tuiModel) handleSearchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
+	switch hotkey(msg) {
 	case "enter", "ctrl+y":
 		m.state = tuiIdle
 		m.searchQuery = ""
@@ -51,7 +51,7 @@ func (m tuiModel) handleSearchKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if msg.Code == tea.KeyBackspace || msg.Keystroke() == "ctrl+h" {
+	if msg.Code == tea.KeyBackspace || hotkey(msg) == "ctrl+h" {
 		if r := []rune(m.searchQuery); len(r) > 0 {
 			m.searchQuery = string(r[:len(r)-1])
 			m.applySearch()
@@ -252,7 +252,7 @@ func (m tuiModel) handleFindKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.scrollBy(m.height - 3)
 		return m, nil
 	}
-	switch msg.Keystroke() {
+	switch hotkey(msg) {
 	case "ctrl+g", "ctrl+c":
 		m.state = tuiIdle
 		m.input = ""

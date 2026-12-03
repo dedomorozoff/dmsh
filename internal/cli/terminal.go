@@ -275,13 +275,12 @@ func terminalKeyBytes(msg tea.KeyPressMsg) []byte {
 		return []byte("\x1b[24~")
 	}
 	// Ctrl+буква — это байт из диапазона 1..26. Shift и CapsLock на нём
-	// ничего не меняют, а Ctrl+C в терминале принадлежит оболочке.
+	// ничего не меняют, а Ctrl+C в терминале принадлежит оболочке. Буква
+	// берётся по физической позиции клавиши: Ctrl+С в русской раскладке —
+	// всё тот же Ctrl+C (0x03), иначе оболочка получила бы «с».
 	if msg.Mod&tea.ModCtrl != 0 {
-		switch r := msg.Code; {
-		case r >= 'a' && r <= 'z':
+		if r := layoutRune(msg.Code); r >= 'a' && r <= 'z' {
 			return []byte{byte(r - 'a' + 1)}
-		case r >= 'A' && r <= 'Z':
-			return []byte{byte(r - 'A' + 1)}
 		}
 	}
 	if isInputKey(msg) && msg.Text != "" {

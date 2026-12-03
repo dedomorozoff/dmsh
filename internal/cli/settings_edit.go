@@ -20,20 +20,20 @@ func (m tuiModel) handleSettingsKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 
 	switch {
-	case msg.Code == tea.KeyEscape, msg.Keystroke() == "ctrl+c":
+	case msg.Code == tea.KeyEscape, hotkey(msg) == "ctrl+c":
 		return m.closeSettings(), nil
 	case msg.Code == tea.KeyEnter:
 		return m.settingsEnter()
-	case msg.Code == tea.KeyUp || msg.Keystroke() == "ctrl+p":
+	case msg.Code == tea.KeyUp || hotkey(msg) == "ctrl+p":
 		m.setIdx = (m.setIdx - 1 + setRowCount) % setRowCount
 		return m, nil
 	case msg.Code == tea.KeyDown || msg.Code == tea.KeyTab ||
-		msg.Keystroke() == "ctrl+n" || msg.Keystroke() == "ctrl+i":
+		hotkey(msg) == "ctrl+n" || hotkey(msg) == "ctrl+i":
 		m.setIdx = (m.setIdx + 1) % setRowCount
 		return m, nil
-	case msg.Code == tea.KeyLeft || msg.Keystroke() == "ctrl+b":
+	case msg.Code == tea.KeyLeft || hotkey(msg) == "ctrl+b":
 		return m.cycleSetting(-1), nil
-	case msg.Code == tea.KeyRight || msg.Keystroke() == "ctrl+f":
+	case msg.Code == tea.KeyRight || hotkey(msg) == "ctrl+f":
 		return m.cycleSetting(1), nil
 	}
 	return m, nil
@@ -71,7 +71,7 @@ func (m tuiModel) handleSettingsEdit(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case msg.Code == tea.KeyEnter:
 		m.commitEdit()
 		return m, nil
-	case msg.Code == tea.KeyBackspace || msg.Keystroke() == "ctrl+h":
+	case msg.Code == tea.KeyBackspace || hotkey(msg) == "ctrl+h":
 		m.deleteBackward()
 		return m, nil
 	case msg.Code == tea.KeyDelete:

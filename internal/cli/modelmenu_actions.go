@@ -10,7 +10,7 @@ import (
 )
 
 func (m tuiModel) handleModelMenuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	if msg.Keystroke() == "ctrl+c" {
+	if hotkey(msg) == "ctrl+c" {
 		if m.modelCancel != nil && m.modelBusy {
 			m.modelCancel()
 			m.modelStatus = "cancelling…"
@@ -32,7 +32,7 @@ func (m tuiModel) handleModelMenuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m.closeModelMenu(), nil
-	case msg.Code == tea.KeyBackspace || msg.Keystroke() == "ctrl+h":
+	case msg.Code == tea.KeyBackspace || hotkey(msg) == "ctrl+h":
 		if m.modelBusy {
 			return m, m.menuCmd()
 		}
@@ -41,12 +41,12 @@ func (m tuiModel) handleModelMenuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.modelIdx = 0
 		}
 		return m, nil
-	case msg.Code == tea.KeyUp || msg.Keystroke() == "ctrl+p":
+	case msg.Code == tea.KeyUp || hotkey(msg) == "ctrl+p":
 		if n := len(items); n > 0 {
 			m.modelIdx = (m.modelIdx - 1 + n) % n
 		}
 		return m, m.menuCmd()
-	case msg.Code == tea.KeyDown || msg.Keystroke() == "ctrl+n":
+	case msg.Code == tea.KeyDown || hotkey(msg) == "ctrl+n":
 		if n := len(items); n > 0 {
 			m.modelIdx = (m.modelIdx + 1) % n
 		}

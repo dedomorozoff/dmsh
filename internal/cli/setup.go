@@ -217,21 +217,21 @@ func (m tuiModel) handleSetupKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.handleSetupEdit(msg)
 	}
 	switch {
-	case msg.Code == tea.KeyEscape, msg.Keystroke() == "ctrl+c":
+	case msg.Code == tea.KeyEscape, hotkey(msg) == "ctrl+c":
 		return m.closeSetup(), nil
 	case msg.Code == tea.KeyEnter:
 		return m.setupEnter()
-	case msg.Code == tea.KeyUp || msg.Keystroke() == "ctrl+p":
+	case msg.Code == tea.KeyUp || hotkey(msg) == "ctrl+p":
 		m.supIdx = (m.supIdx - 1 + supRowCount) % supRowCount
 		return m, nil
 	case msg.Code == tea.KeyDown || msg.Code == tea.KeyTab ||
-		msg.Keystroke() == "ctrl+n" || msg.Keystroke() == "ctrl+i":
+		hotkey(msg) == "ctrl+n" || hotkey(msg) == "ctrl+i":
 		m.supIdx = (m.supIdx + 1) % supRowCount
 		return m, nil
-	case msg.Code == tea.KeyLeft || msg.Keystroke() == "ctrl+b":
+	case msg.Code == tea.KeyLeft || hotkey(msg) == "ctrl+b":
 		m.supProvider = nextProvider(m.supProvider, -1)
 		return m, nil
-	case msg.Code == tea.KeyRight || msg.Keystroke() == "ctrl+f":
+	case msg.Code == tea.KeyRight || hotkey(msg) == "ctrl+f":
 		m.supProvider = nextProvider(m.supProvider, 1)
 		return m, nil
 	}
@@ -250,7 +250,7 @@ func (m tuiModel) handleSetupEdit(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case msg.Code == tea.KeyEnter:
 		m.commitSetupEdit()
 		return m, nil
-	case msg.Code == tea.KeyBackspace || msg.Keystroke() == "ctrl+h":
+	case msg.Code == tea.KeyBackspace || hotkey(msg) == "ctrl+h":
 		m.deleteBackward()
 		return m, nil
 	case msg.Code == tea.KeyDelete:

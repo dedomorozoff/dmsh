@@ -197,7 +197,7 @@ func (m tuiModel) dirMenuHit(x, y int) int {
 func (m tuiModel) handleDirMenuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	items := m.visibleDirItems()
 	switch {
-	case msg.Code == tea.KeyEscape || msg.Keystroke() == "ctrl+c":
+	case msg.Code == tea.KeyEscape || hotkey(msg) == "ctrl+c":
 		// Esc сначала снимает фильтр: закрывать окно, потеряв список,
 		// неудобно.
 		if m.dirFilter != "" {
@@ -206,14 +206,14 @@ func (m tuiModel) handleDirMenuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m.closeDirMenu(), nil
-	case msg.Code == tea.KeyUp || msg.Keystroke() == "ctrl+p":
+	case msg.Code == tea.KeyUp || hotkey(msg) == "ctrl+p":
 		m.dirMove(-1, len(items))
 		return m, nil
 	case msg.Code == tea.KeyDown || msg.Code == tea.KeyTab ||
-		msg.Keystroke() == "ctrl+n" || msg.Keystroke() == "ctrl+i":
+		hotkey(msg) == "ctrl+n" || hotkey(msg) == "ctrl+i":
 		m.dirMove(1, len(items))
 		return m, nil
-	case msg.Code == tea.KeyBackspace || msg.Keystroke() == "ctrl+h":
+	case msg.Code == tea.KeyBackspace || hotkey(msg) == "ctrl+h":
 		if r := []rune(m.dirFilter); len(r) > 0 {
 			m.dirFilter = string(r[:len(r)-1])
 			m.dirIdx = 0

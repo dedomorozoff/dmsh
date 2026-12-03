@@ -139,7 +139,7 @@ func (m tuiModel) handleToolApprovalKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd
 		return m, nil
 	}
 
-	switch strings.ToLower(msg.String()) {
+	switch hotkey(msg) {
 	case "y", "yes":
 		return m.resolveToolApproval(approvalAnswer{OK: true}), nil
 	case "n", "no", "enter", "esc", "escape", "ctrl+c":

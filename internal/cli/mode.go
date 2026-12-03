@@ -94,13 +94,13 @@ func (m tuiModel) modeMenuModal() modalBox {
 // нажатием стрелки было бы слишком легко.
 func (m tuiModel) handleModeMenuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch {
-	case msg.Code == tea.KeyEscape || msg.Keystroke() == "ctrl+c":
+	case msg.Code == tea.KeyEscape || hotkey(msg) == "ctrl+c":
 		return m.closeModeMenu(), nil
-	case msg.Code == tea.KeyUp || msg.Keystroke() == "ctrl+p":
+	case msg.Code == tea.KeyUp || hotkey(msg) == "ctrl+p":
 		m.supIdx = (m.supIdx - 1 + len(modeOrder)) % len(modeOrder)
 		return m, nil
 	case msg.Code == tea.KeyDown || msg.Code == tea.KeyTab ||
-		msg.Keystroke() == "ctrl+n" || msg.Keystroke() == "ctrl+i":
+		hotkey(msg) == "ctrl+n" || hotkey(msg) == "ctrl+i":
 		m.supIdx = (m.supIdx + 1) % len(modeOrder)
 		return m, nil
 	case msg.Code == tea.KeyEnter:

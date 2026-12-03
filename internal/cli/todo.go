@@ -107,19 +107,19 @@ func (m tuiModel) todoModal() modalBox {
 func (m tuiModel) handleTodoMenuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	items := m.todoItems()
 	switch {
-	case msg.Code == tea.KeyEscape || msg.Keystroke() == "ctrl+c":
+	case msg.Code == tea.KeyEscape || hotkey(msg) == "ctrl+c":
 		return m.closeTodoMenu(), nil
-	case msg.Code == tea.KeyUp || msg.Keystroke() == "ctrl+p":
+	case msg.Code == tea.KeyUp || hotkey(msg) == "ctrl+p":
 		m.todoMove(-1, len(items))
 		return m, nil
 	case msg.Code == tea.KeyDown || msg.Code == tea.KeyTab ||
-		msg.Keystroke() == "ctrl+n" || msg.Keystroke() == "ctrl+i":
+		hotkey(msg) == "ctrl+n" || hotkey(msg) == "ctrl+i":
 		m.todoMove(1, len(items))
 		return m, nil
 	case msg.Code == tea.KeyEnter || msg.Code == tea.KeySpace:
 		m.toggleTodoAt(m.todoIdx, items)
 		return m, nil
-	case msg.Keystroke() == "c":
+	case hotkey(msg) == "c":
 		if m.s != nil && m.s.todos != nil {
 			n := m.s.todos.Clear()
 			if n > 0 {

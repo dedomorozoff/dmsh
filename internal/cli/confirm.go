@@ -134,7 +134,7 @@ func (m tuiModel) handleConfirmKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.applyConfirm(false)
 	}
 
-	switch strings.ToLower(msg.String()) {
+	switch hotkey(msg) {
 	case "y", "yes":
 		return m.applyConfirm(true)
 	case "n", "no":

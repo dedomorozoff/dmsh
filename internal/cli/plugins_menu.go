@@ -121,12 +121,12 @@ func (m tuiModel) pluginsModal() modalBox {
 func (m tuiModel) handlePluginsMenuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	items := m.pluginItems()
 	switch {
-	case msg.Code == tea.KeyEscape || msg.Keystroke() == "ctrl+c" || msg.Code == tea.KeyEnter:
+	case msg.Code == tea.KeyEscape || hotkey(msg) == "ctrl+c" || msg.Code == tea.KeyEnter:
 		return m.closePluginsMenu(), nil
-	case msg.Code == tea.KeyUp || msg.Keystroke() == "ctrl+p":
+	case msg.Code == tea.KeyUp || hotkey(msg) == "ctrl+p":
 		m.pluginMove(-1, len(items))
 		return m, nil
-	case msg.Code == tea.KeyDown || msg.Code == tea.KeyTab || msg.Keystroke() == "ctrl+n":
+	case msg.Code == tea.KeyDown || msg.Code == tea.KeyTab || hotkey(msg) == "ctrl+n":
 		m.pluginMove(1, len(items))
 		return m, nil
 	}
