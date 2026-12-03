@@ -305,3 +305,35 @@ func TestDryRunHidesExecutingTools(t *testing.T) {
 		t.Fatal("read-only tools must stay registered")
 	}
 }
+
+// Приветствие — не задача: один запрос к модели, ни одного вызова инструмента
+// и ни одной команды. Это ответ на вопрос «не делает ли он лишних запросов».
+func TestChitChatMakesOneRequestAndNoToolCalls(t *testing.T) {
+	audit := filepath.Join(t.TempDir(), "audit.jsonl")
+	eng := &toolFakeEngine{
+		replies: []llm.Message{{Role: llm.RoleAssistant,
+			Content: `{"intent":"explain","explanation":"Привет! Всё в порядке."}`}},
+	}
+	s := newToolSession(t, eng)
+	s.cfg.AuditFile = audit
+
+	var out strings.Builder
+	resp, _, err := s.askStream(context.Background(), "ai", "привет как дела", &out)
+	if err != nil {
+		t.Fatalf("askStream: %v", err)
+	}
+	if resp.Intent != prompt.IntentExplain || resp.Command != "" {
+		t.Fatalf("response = %+v, want a plain explanation", resp)
+	}
+	if len(eng.calls) != 1 {
+		t.Fatalf("engine calls = %d, want exactly one", len(eng.calls))
+	}
+	for _, line := range strings.Split(out.String(), "\n") {
+		if strings.Contains(line, "[tool]") {
+			t.Fatalf("a greeting must not call tools:\n%s", out.String())
+		}
+	}
+	if data, err := os.ReadFile(audit); err == nil && strings.TrimSpace(string(data)) != "" {
+		t.Fatalf("a greeting must not audit any command:\n%s", data)
+	}
+}
