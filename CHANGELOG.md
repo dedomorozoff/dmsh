@@ -7,9 +7,6 @@ and this project aims to follow [Conventional Commits](https://www.conventionalc
 
 ## [Unreleased]
 
-### Fixed
-- Keyboard shortcuts no longer depend on the active layout: the key is matched by its PC-101 position, so `Ctrl+З` opens the palette like `Ctrl+P`, `Alt+К` retries like `Alt+R`, and `н`/`т` answer the confirmation window like `y`/`n`. Terminal mode sends the control byte (`Ctrl+С` = `0x03`) instead of the layout's letter.
-
 ## [0.7.0] - 2026-12-03
 
 ### Added
@@ -31,6 +28,7 @@ and this project aims to follow [Conventional Commits](https://www.conventionalc
 - Policy now derives a risk floor from the command itself; a model-supplied `risk_level: low` can no longer downgrade mutating or network commands.
 
 ### Fixed
+- Keyboard shortcuts no longer depend on the active layout: the key is matched by its PC-101 position, so `Ctrl+З` opens the palette like `Ctrl+P`, `Alt+К` retries like `Alt+R`, and `н`/`т` answer the confirmation window like `y`/`n`. Terminal mode sends the control byte (`Ctrl+С` = `0x03`) instead of the layout's letter.
 - The tool loop no longer spins: an identical tool call is refused without executing, a third repeat or three failures in a row end the tool phase, and the model gets one tool-free turn to answer instead of a "tool call limit reached" error. Each call now shows its target, the model's stated reason and a one-line result (entries, lines read, the first meaningful error line) in the transcript.
 - Dry-run hides `run_command`, the file-writing tools, plugins and MCP tools from the schemas, the same way help mode always did: a tool the model can see gets called, and a call that can never succeed only burns steps.
 - `run_command`'s `reason` is now actually surfaced, and `list_dir` output is compact (name plus human size, no timestamps), so a 200-entry listing no longer eats the model's context.
