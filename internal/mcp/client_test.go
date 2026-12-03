@@ -33,7 +33,9 @@ func TestHelperServer(t *testing.T) {
 		if req.ID == nil {
 			continue // notification
 		}
-		result := map[string]any{}
+		// Каждая известная ветка ниже заполняет result; неизвестные уходят в
+		// error и continue, так что начальное значение не нужно.
+		var result map[string]any
 		switch req.Method {
 		case "initialize":
 			result = map[string]any{

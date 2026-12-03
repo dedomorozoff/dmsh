@@ -173,7 +173,3 @@ func (m tuiModel) welcomeRows() []string {
 	}
 	return rows
 }
-
-// welcomePrefixRows — сколько строк занимает приветствие: нужно для
-// прокрутки и позиции курсора.
-func (m tuiModel) welcomePrefixRows() int { return len(m.welcomeRows()) }

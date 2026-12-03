@@ -161,21 +161,6 @@ func (m tuiModel) wrappedContent() []string {
 // строится при отрисовке: окно можно растянуть, правило обязано потянуться.
 const ruleMark = "\x00rule\x00"
 
-// rule возвращает горизонтальную линию по текущей ширине кадра.
-func (m tuiModel) rule() string {
-	width := m.width
-	if width <= 0 {
-		width = 60
-	}
-	if width > 160 {
-		width = 160
-	}
-	if width < 2 {
-		width = 2
-	}
-	return colorRule + strings.Repeat("─", width-1) + colorReset
-}
-
 // addRule добавляет правило в транскрипт.
 func (m *tuiModel) addRule() { m.addLine(ruleMark) }
 
@@ -205,8 +190,8 @@ func wrapText(text string, width int, highlight string) []string {
 	return rows
 }
 
-// ruleRow builds the separator for a known width; rule() is the model-bound
-// variant used when a frame exists.
+// ruleRow строит правило для известной ширины: его раскрывает wrapText,
+// когда доходит до маркера в транскрипте.
 func ruleRow(width int) string {
 	if width <= 0 {
 		width = 60

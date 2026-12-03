@@ -24,8 +24,7 @@ var (
 	colorAccent = paint(fg(0x7A, 0xA2, 0xF7)) // brand: prompt glyph, labels
 	colorUser   = paint(fg(0xBB, 0x9A, 0xF7)) // what the user typed
 	colorRule   = paint(fg(0x3B, 0x42, 0x61)) // separators
-	colorChipBg = paint(bg(0x2A, 0x2F, 0x45))
-	colorChipFg = paint(fg(0xC0, 0xCA, 0xF5))
+	colorChipFg = paint(fg(0xC0, 0xCA, 0xF5)) // status labels, welcome copy
 )
 
 // styleEnabled reports whether ANSI styling may be emitted. It runs during
@@ -46,7 +45,6 @@ func paint(code string) string {
 }
 
 func fg(r, g, b int) string { return sgr("38", r, g, b) }
-func bg(r, g, b int) string { return sgr("48", r, g, b) }
 
 func sgr(kind string, r, g, b int) string {
 	return "\x1b[" + kind + ";2;" + itoa(r) + ";" + itoa(g) + ";" + itoa(b) + "m"
