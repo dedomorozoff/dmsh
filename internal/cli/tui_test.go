@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/dedomorozoff/dmsh/internal/config"
 )
 
@@ -155,10 +156,14 @@ func TestStatusPinnedAtBottom(t *testing.T) {
 	if lines[5] != m.statusline() {
 		t.Fatalf("last row is not the status line:\n%s", out)
 	}
-	// input row should be just above the status line (content has 3 lines)
+	// input row sits right above the status line: short transcripts are
+	// bottom-anchored, so the prompt does not float in the middle of the screen.
 	v := m.View()
-	if v.Cursor.Y != 3 {
-		t.Fatalf("cursor Y = %d, want %d (input just above status)", v.Cursor.Y, 3)
+	if v.Cursor.Y != 4 {
+		t.Fatalf("cursor Y = %d, want %d (input just above status)", v.Cursor.Y, 4)
+	}
+	if strings.TrimSpace(ansi.Strip(lines[0])) != "" {
+		t.Fatalf("the gap must be above the transcript, not below it:\n%s", out)
 	}
 }
 
@@ -179,7 +184,7 @@ func TestStatusPinnedWithLongHistory(t *testing.T) {
 	if lines[5] != m.statusline() {
 		t.Fatalf("last row is not the status line")
 	}
-	if !strings.Contains(lines[4], "> ") {
+	if !strings.Contains(lines[4], "❯") {
 		t.Fatalf("input row (row index 4) does not contain a prompt: %q", lines[4])
 	}
 	// Only the newest 4 history lines may remain above the input; older ones

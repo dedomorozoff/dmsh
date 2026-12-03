@@ -19,7 +19,7 @@ func TestSubmitToLLMEchoesUserInput(t *testing.T) {
 	if m.streaming != true || m.streamed != false {
 		t.Fatalf("after submit: streaming=%v streamed=%v, want true/false", m.streaming, m.streamed)
 	}
-	if !strings.Contains(m.content, "> ls -la") {
+	if !strings.Contains(m.content, "❯ ls -la") {
 		t.Fatalf("user request must be echoed into the transcript:\n%s", m.content)
 	}
 }

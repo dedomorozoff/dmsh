@@ -21,6 +21,10 @@ type modalBox struct {
 // справа.
 const modalBorder = 4
 
+// maxModalContent keeps a wide terminal from turning every dialog into a full-
+// width wall of text: menus read better in a column.
+const maxModalContent = 88
+
 // frameBoxLines оборачивает содержимое рамкой и подгоняет по ширине
 // терминала. Возвращает готовые строки и координаты курсора внутри рамки.
 func frameBoxLines(box modalBox, width int) ([]string, int, int) {
@@ -36,6 +40,9 @@ func frameBoxLines(box modalBox, width int) ([]string, int, int) {
 	if avail := width - modalBorder; avail > 0 && content > avail {
 		content = avail
 	}
+	if content > maxModalContent {
+		content = maxModalContent
+	}
 	if content < 8 {
 		content = 8
 	}
@@ -45,8 +52,11 @@ func frameBoxLines(box modalBox, width int) ([]string, int, int) {
 	// Заголовок может оказаться шире окна (например, полный путь в окне
 	// выбора папки). Обрезаем его сам, иначе верхняя сторона вылезет за
 	// терминал и разъедет кадр по колонкам.
-	top := fitWidth("┌─ "+box.title+" ", frame-2)
-	lines = append(lines, colorCyan+top+strings.Repeat("─", max(0, frame-displayWidth(top)-1))+"┐"+colorReset)
+	label := fitWidth(box.title, max(0, frame-8))
+	fill := max(0, frame-5-displayWidth(label))
+	top := colorRule + "╭─ " + colorReset + colorAccent + colorBold + label + colorReset +
+		colorRule + " " + strings.Repeat("─", fill) + "╮" + colorReset
+	lines = append(lines, top)
 	for i, row := range box.rows {
 		padded := fitWidth(row, content)
 		if w := displayWidth(padded); w < content {
@@ -54,11 +64,11 @@ func frameBoxLines(box modalBox, width int) ([]string, int, int) {
 		}
 		marker := " "
 		if i == box.cursorY {
-			marker = "▌"
+			marker = colorAccent + "▌" + colorReset
 		}
-		lines = append(lines, colorCyan+"│"+colorReset+marker+padded+" "+colorCyan+"│"+colorReset)
+		lines = append(lines, colorRule+"│"+colorReset+marker+padded+" "+colorRule+"│"+colorReset)
 	}
-	lines = append(lines, colorCyan+"└"+strings.Repeat("─", max(0, frame-2))+"┘"+colorReset)
+	lines = append(lines, colorRule+"╰"+strings.Repeat("─", max(0, frame-2))+"╯"+colorReset)
 
 	// Курсор стоит на выбранной строке содержимого: левая граница рамки и
 	// маркер занимают ровно две колонки.

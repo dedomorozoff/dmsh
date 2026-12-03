@@ -393,6 +393,12 @@ with scrollback, live streaming and a status line. Three modes:
 Switch with `Shift+Tab` (cycles ai → help → terminal), the command palette
 on `Ctrl+P`, `/mode` (opens the mode list) or `/mode ai|help|shell`.
 
+The look is a truecolor palette (indigo accent, dim metadata, semantic
+`✓/✗` for results), `❯` for what you typed and `◆` for what the model says;
+separators follow the window width, and dialogs are rounded and capped at 88
+columns. `NO_COLOR`, `DMSH_PLAIN=1` or `TERM=dumb` give the same layout in
+plain text.
+
 Named sessions keep the last few turns separate: start one with
 `dmsh --session work`, manage them with `dmsh session list`, `session rename`,
 `session path` and `session delete`. A plain `dmsh` session writes its turns

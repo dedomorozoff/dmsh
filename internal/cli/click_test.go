@@ -86,6 +86,28 @@ func frameRow(t *testing.T, m tuiModel, y int) string {
 	return ansi.Strip(frame[y])
 }
 
+// sliceColumns вырезает [x0,x1) по экранным колонкам, а не по байтам: в
+// статусной строке есть многобайтные значки, и байтовый срез уезжал бы на
+// соседнюю подпись.
+func sliceColumns(s string, x0, x1 int) string {
+	var b strings.Builder
+	col := 0
+	for _, r := range s {
+		w := displayWidth(string(r))
+		if w == 0 {
+			continue
+		}
+		if col >= x0 && col+w <= x1 {
+			b.WriteRune(r)
+		}
+		col += w
+		if col >= x1 {
+			break
+		}
+	}
+	return b.String()
+}
+
 // Кнопка должна закрывать свой текст на экране: иначе клик уедет на соседнее
 // слово, и это видно только в живом терминале.
 func TestStatusButtonsMatchRenderedText(t *testing.T) {
@@ -108,11 +130,11 @@ func TestStatusButtonsMatchRenderedText(t *testing.T) {
 			continue
 		}
 		row := frameRow(t, m, r.y)
-		if r.x1 > len(row) {
+		if r.x1 > displayWidth(row) {
 			t.Errorf("action %d reaches past the row: %+v", act, r)
 			continue
 		}
-		if got := strings.TrimSpace(row[r.x0:r.x1]); got != text {
+		if got := strings.TrimSpace(sliceColumns(row, r.x0, r.x1)); got != text {
 			t.Errorf("action %d covers %q, want exactly %q", act, got, text)
 		}
 	}

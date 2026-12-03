@@ -2,12 +2,10 @@ package cli
 
 import (
 	"fmt"
-	"os"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/dedomorozoff/dmsh/internal/config"
 	"github.com/dedomorozoff/dmsh/internal/vt"
 )
 
@@ -158,6 +156,29 @@ func (m tuiModel) wrappedContent() []string {
 	return rows
 }
 
+// ruleMark — строка-маркер горизонтального правила. Ширина терминала
+// известна только на кадре, поэтому в транскрипте хранится маркер, а линия
+// строится при отрисовке: окно можно растянуть, правило обязано потянуться.
+const ruleMark = "\x00rule\x00"
+
+// rule возвращает горизонтальную линию по текущей ширине кадра.
+func (m tuiModel) rule() string {
+	width := m.width
+	if width <= 0 {
+		width = 60
+	}
+	if width > 160 {
+		width = 160
+	}
+	if width < 2 {
+		width = 2
+	}
+	return colorRule + strings.Repeat("─", width-1) + colorReset
+}
+
+// addRule добавляет правило в транскрипт.
+func (m *tuiModel) addRule() { m.addLine(ruleMark) }
+
 // wrapText режет текст на строки и сворачивает каждую по ширине. Один
 // завершающий перевод строки не создаёт пустой строки — он просто закрывает
 // последнюю. Совпадения поиска подсвечиваются после переноса: маркеры не
@@ -170,6 +191,10 @@ func wrapText(text string, width int, highlight string) []string {
 	lines := strings.Split(text, "\n")
 	rows := make([]string, 0, len(lines))
 	for _, l := range lines {
+		if l == ruleMark {
+			rows = append(rows, ruleRow(width))
+			continue
+		}
 		for _, row := range hardWrap(l, width) {
 			if highlight != "" {
 				row = highlightMatches(row, highlight)
@@ -178,6 +203,21 @@ func wrapText(text string, width int, highlight string) []string {
 		}
 	}
 	return rows
+}
+
+// ruleRow builds the separator for a known width; rule() is the model-bound
+// variant used when a frame exists.
+func ruleRow(width int) string {
+	if width <= 0 {
+		width = 60
+	}
+	if width > 160 {
+		width = 160
+	}
+	if width < 2 {
+		width = 2
+	}
+	return colorRule + strings.Repeat("─", width-1) + colorReset
 }
 
 // layoutRows builds the scrollable body rows and the input display rows for
@@ -190,6 +230,9 @@ func (m tuiModel) layoutRows() (bodyRows, inRows []string) {
 		return m.terminalRows(), nil
 	}
 	bodyRows = m.wrappedContent()
+	if len(bodyRows) == 0 {
+		bodyRows = m.welcomeRows()
+	}
 	if m.state == tuiSearch {
 		bodyRows = append(bodyRows, hardWrap(m.searchPrompt()+colorGreen+m.input, m.width)...)
 	}
@@ -206,7 +249,7 @@ func (m tuiModel) layoutRows() (bodyRows, inRows []string) {
 			inRows = append(inRows, fitWidth(m.actionBarRow(), m.width))
 		}
 		if m.streaming {
-			inRows = hardWrap(fmt.Sprintf("%s[dmsh] thinking…%s", colorCyan, colorReset), m.width)
+			inRows = hardWrap(fmt.Sprintf("%s◆ thinking…%s", colorAccent, colorReset), m.width)
 		} else if m.running {
 			// Команда выполняется в фоне: ввод свободен, видно, что она идёт
 			// и сколько уже идёт, а её вывод печатается выше по мере
@@ -286,7 +329,8 @@ func (m tuiModel) inputRow() int {
 	if len(bodyRows) > avail {
 		return avail
 	}
-	return len(bodyRows)
+	// Ввод прижат к статусной строке, а не к концу транскрипта.
+	return avail
 }
 
 func (m tuiModel) render() string {
@@ -370,7 +414,17 @@ func (m tuiModel) renderFrame() []string {
 	}
 	visible := bodyLines[start:end]
 
+	// Строка ввода живёт у нижнего края: пустой низ экрана выглядел как
+	// недорисованный интерфейс, а курсор прыгал по середине.
+	pad := avail - len(visible)
+	if pad < 0 {
+		pad = 0
+	}
+
 	frame := make([]string, 0, m.height)
+	for i := 0; i < pad; i++ {
+		frame = append(frame, "")
+	}
 	frame = append(frame, visible...)
 	frame = append(frame, inLines...)
 	for len(frame) < m.height-1 {
@@ -380,107 +434,6 @@ func (m tuiModel) renderFrame() []string {
 	// Полоса живёт поверх транскрипта: она нужна ровно тогда, когда вывод не
 	// помещается, и её ширина в одну колонку платится только в этом случае.
 	return m.withScrollbar(frame, len(visible))
-}
-
-// statusDirLabel — текущая папка в квадратных скобках в начале статусной
-// строки. Это же и текст, по которому кликают мышью: отдельная копия пути
-// в обработчике клика рано или поздно разошлась бы с нарисованной.
-func statusDirLabel() string {
-	wd, _ := os.Getwd()
-	return "[" + shortPath(wd) + "]"
-}
-
-// statusSegments собирает статусную строку из кусочков, у каждого которых
-// есть действие клика. Отрисовка и попадание клика идут по одному списку:
-// иначе кнопка и её границы рано или поздно разъедутся.
-func (m tuiModel) statusSegments() (left, right []statusSegment) {
-	left = []statusSegment{
-		{text: colorCyan + statusDirLabel() + colorReset, act: clickOpenDir},
-		{text: " "},
-		{text: colorYellow + "mode:" + m.modeLabel + colorReset, act: clickOpenModeMenu},
-		{text: "  "},
-		{text: colorCyan + "model:" + m.modelLabel() + colorReset, act: clickOpenModelMenu},
-		{text: "  "},
-		{text: gray + m.proxyLabel() + colorReset, act: clickOpenSettings},
-	}
-	right = []statusSegment{
-		{text: colorGray + "help" + colorReset, act: clickShowHelp},
-		{text: " "},
-		{text: gray + "F1"},
-		{text: "   "},
-		{text: colorGray + "palette" + colorReset, act: clickOpenPalette},
-		{text: " "},
-		{text: gray + "Ctrl+P"},
-		{text: "   "},
-		{text: colorGray + "mode" + colorReset, act: clickCycleMode},
-		{text: " "},
-		{text: gray + "Shift+Tab"},
-	}
-	return left, right
-}
-
-// statusLine собирает строку целиком: слева состояние, справа подсказки, между
-// ними — пустое место до края терминала.
-func (m tuiModel) statusLine() string {
-	left, right := m.statusSegments()
-	ls, rs := segmentsWidth(left), segmentsWidth(right)
-	pad := m.width - ls - rs
-	sep := " "
-	if pad >= 1 {
-		sep = strings.Repeat(" ", pad)
-	}
-	return segmentsText(left) + sep + segmentsText(right)
-}
-
-func (m tuiModel) statusline() string {
-	return fitWidth(m.statusLine(), m.width)
-}
-
-// proxyLabel показывает, пойдёт ли ближайший сетевой запрос через прокси.
-// Молчаливое «прокси есть» обнаруживается уже по отказу соединения, а по
-// строке состояния — сразу.
-func (m tuiModel) proxyLabel() string {
-	if m.sessionProxy().Enabled() {
-		return "proxy:on"
-	}
-	return "proxy:off"
-}
-
-// modelLabel показывает удалённую модель с именем провайдера, а для
-// локального GGUF — имя файла. Пустая строка на старте — это "none".
-func (m tuiModel) modelLabel() string {
-	provider := currentProvider(m.s, m.rf.cfg.Provider)
-	if showsRemoteProvider(provider, m.localModelPath()) {
-		model := ""
-		if m.s != nil {
-			model = m.s.cfg.RemoteModel
-		}
-		return string(provider) + ":" + firstNonEmpty(model, config.DefaultModelFor(provider))
-	}
-	return shortModelName(m.localModelPath())
-}
-
-func shortModelName(p string) string {
-	if p == "" {
-		return "none"
-	}
-	base := p
-	if i := strings.LastIndexAny(base, "/\\"); i >= 0 {
-		base = base[i+1:]
-	}
-	if len(base) > 24 {
-		base = "…" + base[len(base)-23:]
-	}
-	return base
-}
-
-func (m tuiModel) buildPrompt() string {
-	if m.state == tuiFind {
-		return m.findPrompt()
-	}
-	cwd, _ := os.Getwd()
-	short := shortPath(cwd)
-	return fmt.Sprintf("%s[%s]%s > %s", colorGray, short, colorReset, colorReset)
 }
 
 // runningLine — строка «идёт команда». Одна на экран: и раскладка, и поиск

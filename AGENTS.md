@@ -70,6 +70,16 @@
 - Long lists (`paletteModal`, the `/` menu) must scroll with the selection
   through `scrollWindow`; a fixed head of the list plus a "(+N more)" hint is
   the bug this replaced.
+- Visual layer lives in `theme.go`: a truecolor palette with one semantic role
+  per color (accent, user, agent, ok, warn, error, dim, rule). `NO_COLOR`,
+  `DMSH_PLAIN=1` or `TERM=dumb` disable all styling; never print a color
+  without a plain fallback. Separators are `ruleMark` lines expanded to the
+  frame width in `wrapText` — never a hardcoded dash count. The status line
+  keeps clickable labels exact (no padding or glyph inside a clickable
+  segment): `clickRegions` and the tests compare the rendered text. Hints are
+  dropped as a whole when narrow, not truncated. The welcome screen appears
+  only for an empty idle session (`welcomeRows`), so tests and pipes see the
+  old layout.
 - Terminal mode lives **inside the app window**: `executor.StartTerminal`
   returns a `TerminalSession` (read/write/resize/wait/close), `internal/cli`
   paints its output through `internal/vt` — a small screen emulator — and

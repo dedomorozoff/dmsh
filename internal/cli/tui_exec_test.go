@@ -432,7 +432,7 @@ func TestAutoCorrectStopsAfterLimit(t *testing.T) {
 	if m.state != tuiIdle {
 		t.Fatalf("после сдачи state = %d, want tuiIdle", m.state)
 	}
-	if !strings.Contains(m.content, "giving up on auto-fix") {
+	if !strings.Contains(m.content, "gave up on auto-fix") {
 		t.Fatalf("пользователь должен знать, что автокоррекция исчерпана:\n%s", m.content)
 	}
 }

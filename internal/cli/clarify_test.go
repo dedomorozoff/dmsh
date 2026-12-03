@@ -231,7 +231,7 @@ func TestTuiQuestionKeepsTranscriptAndForwardsAnswer(t *testing.T) {
 	if m.state != tuiStreaming {
 		t.Fatalf("state = %v, want tuiStreaming", m.state)
 	}
-	if !strings.Contains(m.content, "> shop") {
+	if !strings.Contains(m.content, "❯ shop") {
 		t.Fatalf("answer should be echoed:\n%s", m.content)
 	}
 	if strings.Contains(m.content, "[clarification 1/2]") {

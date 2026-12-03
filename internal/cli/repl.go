@@ -14,17 +14,6 @@ import (
 	"github.com/dedomorozoff/dmsh/internal/prompt"
 )
 
-// Цветовые escape-коды ANSI. Используются во всём пакете cli.
-var (
-	colorReset  = "\033[0m"
-	colorBold   = "\033[1m"
-	colorCyan   = "\033[36m"
-	colorGreen  = "\033[32m"
-	colorYellow = "\033[33m"
-	colorRed    = "\033[31m"
-	colorGray   = "\033[90m"
-)
-
 // Псевдонимы для обратной совместимости с кодом в session.go и oneshot.go.
 var (
 	reset  = colorReset

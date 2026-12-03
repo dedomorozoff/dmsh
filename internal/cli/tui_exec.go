@@ -104,7 +104,7 @@ func (m tuiModel) submitToLLMEcho(send, echo string) (tea.Model, tea.Cmd) {
 	m.actionCmd = ""
 	// Echo the request into the transcript so it does not vanish when the
 	// input line is cleared on enter.
-	m.addLine(fmt.Sprintf("%s> %s%s", colorGray, echo, colorReset))
+	m.addLine(fmt.Sprintf("%s❯ %s%s", colorUser, echo, colorReset))
 	mm, cmd := m.startLLMStream("run", send)
 	return mm, cmd
 }
@@ -143,12 +143,14 @@ func (m tuiModel) executeResponse(resp prompt.Response) (tuiModel, tea.Cmd) {
 		return m, nil
 	}
 	if m.rf.cfg.Mode == config.ModeHelp {
-		m.addLine(fmt.Sprintf("\n%s=== Ready Command ===%s", colorBold+colorGreen, colorReset))
-		m.addLine(fmt.Sprintf("$ %s", resp.Command))
+		m.addLine("")
+		m.addLine(fmt.Sprintf("%s%s%s  %s%s%s", colorGreen, colorBold, "ready to run", colorGray, "(help mode: nothing is executed)", colorReset))
+		m.addLine(fmt.Sprintf("%s$ %s%s", colorGreen, resp.Command, colorReset))
 		if resp.Explanation != "" {
-			m.addLine(fmt.Sprintf("\n%sExplanation:%s %s", colorBold+colorYellow, colorReset, resp.Explanation))
+			m.addLine("")
+			m.addLine(fmt.Sprintf("%s%s%s", colorGray, resp.Explanation, colorReset))
 		}
-		m.addLine(fmt.Sprintf("%sCopy the command or prefix with ! to execute immediately%s", colorGray, colorReset))
+		m.addLine(fmt.Sprintf("%sCopy the command or prefix with ! to execute it%s", colorGray, colorReset))
 		return m, nil
 	}
 	dec := evaluatePolicy(resp, &m.rf.cfg)
@@ -168,8 +170,9 @@ func (m tuiModel) executeResponse(resp prompt.Response) (tuiModel, tea.Cmd) {
 }
 
 func (m tuiModel) runCommand(resp prompt.Response) (tuiModel, tea.Cmd) {
-	m.addLine(fmt.Sprintf("\n%s$ %s%s", colorCyan, resp.Command, colorReset))
-	m.addLine(fmt.Sprintf("%s%s%s", gray, strings.Repeat("─", 40), colorReset))
+	m.addLine("")
+	m.addLine(fmt.Sprintf("%s$ %s%s", colorGreen, resp.Command, colorReset))
+	m.addRule()
 	if handled, shouldExit, err := runBuiltin(resp.Command, io.Discard, io.Discard, m.s.recent); handled {
 		m.s.auditBuiltin(resp.Command)
 		if err != nil {
@@ -295,16 +298,16 @@ func (m tuiModel) finishBackgroundCommand(msg cmdDoneMsg) (tuiModel, tea.Cmd) {
 		}
 	}
 	if msg.res.Err != nil && msg.res.ExitCode != 0 {
-		m.addLine(fmt.Sprintf("%sexit %d after %s%s", colorGray, msg.res.ExitCode, elapsed, colorReset))
+		m.addLine(fmt.Sprintf("%s✗ exit %d%s  %safter %s%s", colorRed, msg.res.ExitCode, colorReset, colorGray, elapsed, colorReset))
 	} else {
-		m.addLine(fmt.Sprintf("%sdone in %s%s", colorGray, elapsed, colorReset))
+		m.addLine(fmt.Sprintf("%s✓ done%s  %s%s%s", colorGreen, colorReset, colorGray, elapsed, colorReset))
 	}
 	fb := feedback.Analyze(msg.resp.Command, msg.res.Stdout, msg.res.Stderr, msg.res.ExitCode)
 	if fb.Success {
 		// Команда удалась — цикл автокоррекции закончен, лимит снова полон.
 		m.fixTries = 0
 		if hint := fb.Format(); hint != "" {
-			m.addLine(fmt.Sprintf("\n%s[dmsh]%s %s%s%s", colorGreen, colorReset, colorGreen, hint, colorReset))
+			m.addLine(fmt.Sprintf("%s◆ %s%s", colorAccent, hint, colorReset))
 		}
 		return m, nil
 	}
@@ -334,7 +337,7 @@ func (m tuiModel) autoCorrect(resp prompt.Response, res executor.Result) (tuiMod
 	if m.fixTries > maxAutoFix {
 		m.fixTries = 0
 		m.state = tuiIdle
-		m.addLine(fmt.Sprintf("%s[dmsh]%s the command failed %d times, giving up on auto-fix", colorRed, colorReset, maxAutoFix))
+		m.addLine(fmt.Sprintf("%s✗ gave up on auto-fix after %d attempts%s", colorRed, maxAutoFix, colorReset))
 		if stderr != "" {
 			m.addLine(fmt.Sprintf("%s%s%s", colorGray, stderr, colorReset))
 		}
@@ -342,9 +345,9 @@ func (m tuiModel) autoCorrect(resp prompt.Response, res executor.Result) (tuiMod
 		return m, nil
 	}
 
-	m.addLine(fmt.Sprintf("\n%s[dmsh]%s Error detected (code %d). Requesting auto-correction from LLM (attempt %d/%d)...%s",
-		colorYellow, colorReset, res.ExitCode, m.fixTries, maxAutoFix, colorReset))
-	m.addLine(fmt.Sprintf("%s%s%s", gray, strings.Repeat("─", 40), colorReset))
+	m.addLine(fmt.Sprintf("%s◆ auto-correction%s  %sexit %d, attempt %d/%d%s",
+		colorAccent, colorReset, colorGray, res.ExitCode, m.fixTries, maxAutoFix, colorReset))
+	m.addRule()
 	m.s.addFixNote()
 	correctionInput := fmt.Sprintf("Command '%s' failed.\nExit code: %d\nStderr:\n%s\n\nPlease fix the command so it runs successfully on the current OS.", resp.Command, res.ExitCode, stderr)
 	// Автокоррекция — тоже новый запрос, уточнения сбрасываются.
@@ -404,9 +407,9 @@ func (m tuiModel) finishDirectCommand(msg directDoneMsg) (tuiModel, tea.Cmd) {
 		}
 	}
 	if msg.res.Err != nil {
-		m.addLine(fmt.Sprintf("%sexit %d: %v%s", colorRed, msg.res.ExitCode, msg.res.Err, colorReset))
+		m.addLine(fmt.Sprintf("%s✗ exit %d%s  %s%v%s", colorRed, msg.res.ExitCode, colorReset, colorGray, msg.res.Err, colorReset))
 	} else {
-		m.addLine(fmt.Sprintf("%sdone in %s%s", colorGray, elapsed, colorReset))
+		m.addLine(fmt.Sprintf("%s✓ done%s  %s%s%s", colorGreen, colorReset, colorGray, elapsed, colorReset))
 	}
 	return m, nil
 }
