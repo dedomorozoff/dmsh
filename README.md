@@ -339,6 +339,36 @@ single `args` string.
 
 Disable all tools with `--no-tools` or `dmsh config set tools false`.
 
+### MCP servers (stdio)
+
+Model Context Protocol servers extend the tool set without building a plugin.
+Two settings, both empty by default — MCP is off until you name a server:
+
+```json
+{
+  "mcp_servers": [
+    {"name": "fs", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "."],
+     "env": ["TOKEN=..."]}
+  ],
+  "mcp_allowlist": ["fs"]
+}
+```
+
+`mcp_servers` only declares how to start a server; `mcp_allowlist` is what
+permits it, exactly like `plugin_allowlist`. Secrets go into `env`
+(`KEY=VALUE`) and are never stored in audit or debug output. Servers are
+spawned lazily at session start with a timeout, so a hung server cannot freeze
+the prompt; `dmsh mcp list` shows the configuration, `--probe` starts each
+allowlisted server and lists its tools. `/mcp` prints the same status in the
+TUI.
+
+Every server tool becomes `mcp_<server>_<tool>` and runs through the same
+gate as `run_command`: no MCP in help mode or dry-run, confirmation, audit
+(`source: mcp`). A tool without `readOnlyHint` is high risk; `readOnlyHint`
+keeps it at medium. Descriptions and schemas from a server are marked in the
+system prompt as untrusted data. Only `tools/list` and `tools/call` are
+implemented — no resources, prompts or sampling.
+
 Every command run by the model is bounded: `command_timeout_sec` (default 120,
 `0` disables the timeout) and `max_output_bytes` (default 1 MiB, `0` disables
 the cap). On timeout the command is stopped, the user sees a notice, and no
@@ -471,6 +501,7 @@ model asked"). `y` runs, `Enter` / `Esc` / `n` cancel, and the `[ run ]` /
 | `dmsh doc <query>` | search project docs and print `file:line` references (`--dir`, `--limit`, `--json`) |
 | `dmsh plan <request>` | build a reviewed checklist and run its steps (`--run`) |
 | `dmsh plugin list` | allowlisted `dmsh-*` helpers, their manifests and capabilities (`--json`) |
+| `dmsh mcp list` | configured MCP servers; `--probe` starts them and lists tools (`--json`) |
 
 `dmsh doc` indexes the Markdown guides in the current directory into a SQLite
 file under the dmsh config directory and ranks chunks lexically; each result

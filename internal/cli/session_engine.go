@@ -251,6 +251,7 @@ func (s *session) close() {
 	if s.engine != nil {
 		_ = s.engine.Close()
 	}
+	s.closeMCP()
 	if s.ragStore != nil {
 		_ = s.ragStore.Close()
 		s.ragStore = nil

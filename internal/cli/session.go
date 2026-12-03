@@ -70,6 +70,8 @@ type session struct {
 	tools    *tools.Registry
 	todos    *tools.TodoStore
 	plugins  map[string]tools.Plugin // tool name -> allowlisted executable
+	// mcp — запущенные stdio-серверы Model Context Protocol и их инструменты.
+	mcp map[string]*mcpServer
 	// searchEngine обслуживает инструмент websearch. Он создаётся лениво и
 	// использует отдельную search-модель того же провайдера.
 	searchEngine llm.Engine
@@ -246,6 +248,8 @@ func newSession(cfg config.Config) (*session, error) {
 
 	eng, err := s.newEngine()
 	if err != nil {
+		// Серверы MCP уже запущены: без этого они переживут неудачный старт.
+		s.closeMCP()
 		return nil, fmt.Errorf("load model: %w", err)
 	}
 	s.engine = eng

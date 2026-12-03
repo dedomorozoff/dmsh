@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/dedomorozoff/dmsh/internal/fsutil"
+	"github.com/dedomorozoff/dmsh/internal/mcp"
 	"github.com/dedomorozoff/dmsh/internal/netproxy"
 )
 
@@ -125,6 +126,12 @@ type Config struct {
 	// показывать модели как инструменты. Пусто — плагины выключены.
 	PluginAllowlist []string          `json:"plugin_allowlist,omitempty"`
 	Aliases         map[string]string `json:"aliases,omitempty"`
+
+	// MCPServers — stdio MCP-серверы. Запускается только тот, чьё имя есть
+	// в MCPAllowlist: наличие записи в конфиге — не разрешение. Секреты
+	// передаются через Env, а не полями конфига, чтобы не попасть в логи.
+	MCPServers   []mcp.ServerConfig `json:"mcp_servers,omitempty"`
+	MCPAllowlist []string           `json:"mcp_allowlist,omitempty"`
 
 	// Mouse — мышь в TUI: клик по папке в статусной строке открывает выбор
 	// каталога. Выключается, когда нужно штатное выделение текста в

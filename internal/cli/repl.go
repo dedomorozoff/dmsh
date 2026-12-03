@@ -89,6 +89,8 @@ func handleSlash(line string, out io.Writer, s *session) (stop bool) {
 		handleTodo(strings.TrimSpace(strings.TrimPrefix(line, "/todo ")), out, s)
 	case line == "/stats":
 		showStats(out, s)
+	case line == "/mcp":
+		showMCP(out, s)
 	case line == "/model":
 		showModel(out, s)
 	case line == "/models":

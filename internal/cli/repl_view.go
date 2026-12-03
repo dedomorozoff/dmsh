@@ -242,6 +242,7 @@ func showHelp(out io.Writer) {
 	fmt.Fprintf(out, "  %s/stats%s     — session statistics\n", yellow, reset)
 	fmt.Fprintf(out, "  %s/todo%s      — show the task list kept by the model\n", yellow, reset)
 	fmt.Fprintf(out, "  %s/plan%s      — /plan <request>, then /plan run to execute the steps\n", yellow, reset)
+	fmt.Fprintf(out, "  %s/mcp%s       — MCP servers: allowlist state and tool count\n", yellow, reset)
 	fmt.Fprintf(out, "  %s/model%s     — show the provider and model currently in use\n", yellow, reset)
 	fmt.Fprintf(out, "  %s/models%s    — list local models or the provider's catalog\n", yellow, reset)
 	fmt.Fprintf(out, "  %s/setup%s     — show how dmsh connects to the LLM and how to change it\n", yellow, reset)

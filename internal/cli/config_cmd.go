@@ -251,6 +251,8 @@ func newConfigCmd() *cobra.Command {
 				} else {
 					cfg.SuspiciousPatterns = splitCSV(val)
 				}
+			case "mcpallowlist":
+				cfg.MCPAllowlist = splitCSV(val)
 			default:
 				return fmt.Errorf("unknown configuration key %q", args[0])
 			}

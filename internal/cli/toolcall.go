@@ -12,6 +12,7 @@ import (
 	"github.com/dedomorozoff/dmsh/internal/config"
 	"github.com/dedomorozoff/dmsh/internal/executor"
 	"github.com/dedomorozoff/dmsh/internal/llm"
+	"github.com/dedomorozoff/dmsh/internal/mcp"
 	"github.com/dedomorozoff/dmsh/internal/policy"
 	"github.com/dedomorozoff/dmsh/internal/prompt"
 	"github.com/dedomorozoff/dmsh/internal/tools"
@@ -162,6 +163,9 @@ func (s *session) runToolCall(ctx context.Context, call llm.ToolCall, out io.Wri
 	case tools.NameApplyPatch:
 		return s.runApplyPatchTool(ctx, call, out)
 	}
+	if strings.HasPrefix(call.Name, mcp.ToolPrefix) {
+		return s.runMCPTool(ctx, call, out)
+	}
 	if strings.HasPrefix(call.Name, "plugin_") {
 		return s.runPluginTool(ctx, call, out)
 	}
@@ -239,6 +243,11 @@ func (s *session) toolSpecs() []llm.ToolSpec {
 		for name := range s.plugins {
 			skip = append(skip, name)
 		}
+		for _, spec := range s.tools.Specs() {
+			if strings.HasPrefix(spec.Name, mcp.ToolPrefix) {
+				skip = append(skip, spec.Name)
+			}
+		}
 		return s.tools.SpecsWithout(skip...)
 	}
 	return s.tools.Specs()
@@ -299,6 +308,8 @@ func (s *session) registerOptionalTools() {
 			return "", errors.New("plugins must run through the policy gate")
 		})
 	}
+	s.startMCPServers()
+	s.registerMCPTools()
 }
 
 // runCommandTool исполняет команду, запрошенную моделью через

@@ -30,3 +30,17 @@ func boundCommand(cmd *exec.Cmd) {
 	}
 	cmd.WaitDelay = waitDelay
 }
+
+// Stop terminates a started process and its descendants (its process group).
+// Long-lived children such as MCP servers need the same treatment as a
+// timed-out command.
+func Stop(cmd *exec.Cmd) error {
+	if cmd == nil || cmd.Process == nil {
+		return nil
+	}
+	err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	if errors.Is(err, syscall.ESRCH) {
+		return nil
+	}
+	return err
+}

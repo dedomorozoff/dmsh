@@ -16,7 +16,7 @@ import (
 // Mode switches come first so they are visible in the truncated menu.
 var slashCommands = []string{
 	"/mode", "/shell", "/help", "/clear", "/exit", "/quit",
-	"/history", "/cd", "/pwd", "/model", "/models", "/setup", "/settings", "/proxy", "/mouse", "/todo", "/plan", "/plugins", "/doc", "/stats", "/bind", "/alias", "/export", "/retry", "/search", "/copy", "/undo", "/context", "/compact",
+	"/history", "/cd", "/pwd", "/model", "/models", "/setup", "/settings", "/proxy", "/mouse", "/todo", "/plan", "/plugins", "/doc", "/stats", "/bind", "/alias", "/export", "/retry", "/search", "/copy", "/undo", "/context", "/compact", "/mcp",
 }
 
 // slashDesc — one-line descriptions for the "/" menu.
@@ -33,6 +33,7 @@ var slashDesc = map[string]string{
 	"/todo":     "the model's task list: click a task to mark it done",
 	"/plan":     "plan: /plan <request>, review in /todo, then /plan run or /plan resume",
 	"/plugins":  "allowlisted plugins: manifests, capabilities and paths",
+	"/mcp":      "MCP servers: allowlist state and tool count",
 	"/doc":      "search project documentation (README, docs) with file:line refs",
 	"/stats":    "session statistics",
 	"/search":   "search the output (Ctrl+F), F3 for the next match",
@@ -212,6 +213,13 @@ func (m tuiModel) handleSlash(line string) (tea.Model, tea.Cmd) {
 		return m.openTodoMenu(), nil
 	case line == "/plugins", line == "plugins":
 		return m.openPluginsMenu(), nil
+	case line == "/mcp", line == "mcp":
+		var buf strings.Builder
+		showMCP(&buf, m.s)
+		for _, text := range strings.Split(strings.TrimRight(buf.String(), "\n"), "\n") {
+			m.addLine(text)
+		}
+		return m, nil
 	case strings.HasPrefix(line, "/todo "):
 		handleTodo(strings.TrimSpace(strings.TrimPrefix(line, "/todo ")), io.Discard, m.s)
 		m.addLine(fmt.Sprintf("%s=== todo (%d open) ===%s",

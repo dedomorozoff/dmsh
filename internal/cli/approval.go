@@ -14,6 +14,7 @@ type approvalKind string
 const (
 	approvalCommand   approvalKind = "command"
 	approvalPlugin    approvalKind = "plugin"
+	approvalMCP       approvalKind = "mcp"
 	approvalAsk       approvalKind = "ask"
 	approvalFilePatch approvalKind = "file_patch"
 )

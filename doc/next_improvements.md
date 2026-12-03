@@ -284,3 +284,28 @@ answer instead».
       `allowlistedScript` больше не даёт `pwsh` в allowlist
       авто-подтверждать `pwsh -Command "rm -rf build"`. Тесты —
       `command_policy_test.go`.
+
+## 12. Прогресс 2026-12-03: MCP-клиент (первая версия)
+
+Сделано по §4 `doc/mcp_evaluation.md`: предусловие (e2e-контур) закрыто в §11.
+
+- [x] `internal/mcp`: stdio JSON-RPC (`initialize` → `tools/list` → `tools/call`),
+      один ожидающий запрос, таймаут на каждый вызов, дерево процессов
+      гасится через новый `executor.Stop`. Сервер запускается только из
+      `mcp_allowlist`; `mcp_servers` без allowlist — только запись в конфиге.
+- [x] Регистрация `mcp_<server>_<tool>`: схема из `inputSchema`, описание
+      помечено как untrusted, коллизии с builtin отбрасываются с записью в
+      debug-лог, в help-режиме инструменты не объявляются вообще.
+- [x] Политика: `runMCPTool` — отказ в help и dry-run, риск medium только при
+      `readOnlyHint`, иначе high; allowlist не понижает риск MCP-вызова;
+      подтверждение через тот же `toolApprover`, аудит с `source: mcp`.
+- [x] `dmsh mcp list [--json] [--probe]`, `/mcp` в REPL и TUI (текстовый
+      статус, без отдельной модалки), `config set mcp_allowlist a,b`.
+- [x] Тесты: `internal/mcp` (фейковый сервер — тот же тест-бинарь),
+      `internal/cli/mcp_test.go` (allowlist, риск, dry-run, help, аудит,
+      `--probe`), конфиг. Файлы пакета — меньше 300 строк.
+
+За скоупом первой версии (сознательно): HTTP-транспорт и OAuth,
+resources/prompts/sampling, автоустановка серверов, TUI-модалка `/mcp`.
+Следующий кандидат — модалка по аналогии с `/plugins`, но она не блокирует
+пользу: статус уже виден и в CLI, и в транскрипте.

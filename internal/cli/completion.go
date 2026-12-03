@@ -54,6 +54,7 @@ var configSetKeys = []string{
 	"mouse",
 	"danger_patterns",
 	"suspicious_patterns",
+	"mcp_allowlist",
 }
 
 func completeConfigSet(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {

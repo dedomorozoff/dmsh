@@ -32,6 +32,7 @@
   any OpenAI SDK; `routeURL` appends the route (`/chat/completions`,
   `/models`) and does not double it if the setting already holds the full
   endpoint.
+- MCP servers (`internal/mcp`) are stdio-only JSON-RPC clients: `initialize`, `tools/list`, `tools/call`, one outstanding request at a time, every call bounded by a timeout, the process tree stopped through `executor.Stop`. A server runs only when its name is in `mcp_allowlist`; `mcp_servers` alone is not permission. Tools are exposed as `mcp_<server>_<tool>` and go through `runMCPTool`: refused in help mode and dry-run, risk floor medium for `readOnlyHint` tools and high otherwise, confirmation, audit with `source: mcp`. The allowlist never auto-approves an MCP call. Server descriptions are marked untrusted in the system prompt. No resources/prompts/sampling, no HTTP transport, no auto-install.
 - The model catalog (`llm.ListRemoteModels`) is fetched from the provider
   without the API key — both serve `/models` openly — and never mixed into
   the local .gguf list: `Ctrl+O` shows one or the other by the same rule
@@ -117,6 +118,7 @@
   - `internal/executor` for command execution,
   - `internal/vt` for the terminal screen of the embedded shell,
   - `internal/tools` for tool schemas, read-only tools and the todo store,
+  - `internal/mcp` for the stdio MCP client (JSON-RPC, no shell),
   - `internal/cli` for interaction flow.
 - Tool side effects that need session state (`run_command`, `ask`,
   `websearch`) are implemented in `internal/cli`; `internal/tools` owns the

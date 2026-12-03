@@ -69,3 +69,17 @@ func terminateProcess(pid uint32) error {
 	defer windows.CloseHandle(h)
 	return windows.TerminateProcess(h, 1)
 }
+
+// Stop terminates a started process and its descendants. Long-lived children
+// (MCP servers, pty hosts) need the same tree kill as a timed-out command:
+// killing only the parent leaves a child holding the inherited pipes.
+func Stop(cmd *exec.Cmd) error {
+	if cmd == nil || cmd.Process == nil {
+		return nil
+	}
+	err := killTree(uint32(cmd.Process.Pid))
+	if errors.Is(err, os.ErrProcessDone) {
+		return nil
+	}
+	return err
+}
