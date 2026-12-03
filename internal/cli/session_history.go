@@ -124,6 +124,13 @@ func (s *session) audit(cmd, source string, dec policy.Decision, res executor.Re
 	_, _ = f.WriteString(string(data) + "\n")
 }
 
+// auditBuiltin records an in-process builtin (cd, pwd, which, ...). It never
+// reaches the executor, but it is still a command the user asked for and
+// belongs in the audit trail.
+func (s *session) auditBuiltin(cmd string) {
+	s.audit(cmd, "builtin", policy.Decision{Allowed: true, Risk: prompt.RiskLow, Reason: "builtin"}, executor.Result{})
+}
+
 func (s *session) addRecent(cmd string) {
 	cmd = strings.TrimSpace(cmd)
 	if cmd == "" {

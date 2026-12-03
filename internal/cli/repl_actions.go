@@ -23,7 +23,7 @@ func handleExport(line string, out io.Writer, s *session) {
 	parts := strings.Fields(line)
 	if len(parts) >= 3 && parts[1] == "last" && parts[2] == ">" && len(parts) >= 4 {
 		filePath := strings.Join(parts[3:], " ")
-		if err := os.WriteFile(filePath, []byte(lastCmd+"\n"), 0644); err != nil {
+		if err := writeExportFile(filePath, []byte(lastCmd+"\n")); err != nil {
 			fmt.Fprintf(out, "%scould not write file: %v%s\n", red, err, reset)
 			return
 		}

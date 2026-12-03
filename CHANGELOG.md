@@ -8,6 +8,8 @@ and this project aims to follow [Conventional Commits](https://www.conventionalc
 ## [Unreleased]
 
 ### Added
+- Plugin manifests: a `dmsh-<name>.json` sidecar declares the tool schema (`parameters`), `positional` arguments, `description` and `capabilities`; typed arguments are validated and mapped to argv without a shell, and capabilities can only raise the call risk. `dmsh plugin list` and the TUI `/plugins` window show discovered plugins, manifest state and capabilities. Plugins without a manifest keep the legacy `args` string.
+- MCP-client evaluation (`doc/mcp_evaluation.md`): recommended to defer until v1.0, starting with stdio, an allowlist and read-only tools.
 - `/plan resume`: persisted plan (`<session>.plan.json`) restores open steps and runs them; `/plan run` unchanged.
 - `internal/rag` SQLite FTS5 full-text indexing with `bm25` ranking; lexical fallback when FTS5 is unavailable; top-k relevant docs auto-injected into the system prompt (`prompt.Context.Docs`, `session.ragContext`), marked untrusted.
 - Context budgeting: `RecentTurns` trimmed by approximate token budget from `ctx_size`/`max_tokens`; `/context` shows budget and token usage; `/compact` summarizes conversation into one compact turn.
@@ -19,6 +21,10 @@ and this project aims to follow [Conventional Commits](https://www.conventionalc
 - Policy now derives a risk floor from the command itself; a model-supplied `risk_level: low` can no longer downgrade mutating or network commands.
 
 ### Fixed
+- Builtin commands (`cd`, `pwd`, `which`, ...) are now written to the audit log with `source: builtin`; they run in-process and previously left no trail.
+- `websearch` output is now labelled as model-generated with unverified URLs; lines without a well-formed http(s) URL are omitted and counted instead of looking like fetched results.
+- `/export last > file` writes the command with owner-only permissions (0600) instead of 0644.
+- `ask` and `run` one-shot modes now have their own system-prompt blocks; previously they fell through to no mode block at all.
 - Windows: a cancelled or timed-out command is killed as a whole process tree (Toolhelp snapshot instead of spawning `taskkill.exe`, which cost seconds on a cold runner); the timeout tests no longer measure process start-up.
 - File sandbox: `write_file`/`edit_file`/`apply_patch` resolve the nearest existing parent of a not-yet-created path, so a new file under an 8.3 short path (`RUNNER~1`) or behind a symlink is judged by its real location.
 - Command timeouts now stop the whole process tree: `exec.CommandContext` killed only the shell, while its child kept the inherited pipe open and `Wait` blocked until that child exited (CI: `TestRunLimitedTimesOut`, `TestRunLimitedCapsOutput`). A bounded `WaitDelay` also covers descendants that leave the process group.

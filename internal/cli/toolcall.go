@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/dedomorozoff/dmsh/internal/config"
 	"github.com/dedomorozoff/dmsh/internal/executor"
@@ -231,94 +230,6 @@ func (s *session) runAskTool(call llm.ToolCall, out io.Writer) string {
 	return tools.EncodeResult(tools.Result{OK: true, Content: answer})
 }
 
-// searchTimeout ограничивает один веб-поиск: поиск — вспомогательная
-// операция, ждать его вечно не нужно.
-const searchTimeout = 60 * time.Second
-
-// runWebSearchTool ищет в вебе через search-модель того же провайдера.
-// Отдельный движок создаётся лениво: обычный движок занят текущим запросом.
-func (s *session) runWebSearchTool(ctx context.Context, call llm.ToolCall) string {
-	var args tools.WebSearchArgs
-	if err := call.DecodeArgs(&args); err != nil {
-		return tools.EncodeResult(tools.Result{OK: false, Error: "invalid arguments: " + err.Error()})
-	}
-	query := strings.TrimSpace(args.Query)
-	if query == "" {
-		return tools.EncodeResult(tools.Result{OK: false, Error: "query is required"})
-	}
-	if s.provider != config.ProviderPollinations {
-		// Поисковая модель живёт только у Pollinations: у Ollama её нет, а
-		// локальный GGUF не выходит в сеть.
-		return tools.EncodeResult(tools.Result{
-			OK:    false,
-			Error: "websearch needs the Pollinations provider; answer from local sources instead",
-		})
-	}
-	eng, err := s.searchEngineFor()
-	if err != nil {
-		return tools.EncodeResult(tools.Result{OK: false, Error: err.Error()})
-	}
-
-	limit := args.MaxResults
-	if limit <= 0 {
-		limit = 5
-	}
-	if limit > 10 {
-		limit = 10
-	}
-	prompt := fmt.Sprintf("Search the web for: %s\n\nReturn at most %d results as plain text, one per line:\n"+
-		"<title> — <url> — <one-sentence snippet>\nNo preamble, no markdown.", query, limit)
-
-	out, err := eng.Generate(ctx, searchSystemPrompt, prompt, llm.SamplingOptions{
-		MaxTokens:   800,
-		Temperature: 0.2,
-		TopP:        0.9,
-	})
-	if err != nil {
-		return tools.EncodeResult(tools.Result{OK: false, Error: "search failed: " + err.Error()})
-	}
-	out = strings.TrimSpace(out)
-	if out == "" {
-		return tools.EncodeResult(tools.Result{OK: false, Error: "search returned nothing"})
-	}
-	return tools.EncodeResult(tools.Result{
-		OK:      true,
-		Content: out,
-		Error:   fmt.Sprintf("query: %s (model: %s)", query, s.searchModel()),
-	})
-}
-
-// searchSystemPrompt ограничивает ответ рамками поисковой выдачи.
-const searchSystemPrompt = "You are a web search backend. Answer with search results only: " +
-	"title, url and a one-sentence snippet per line, no commentary."
-
-// searchEngineFor возвращает (создавая при первом обращении) движок
-// search-модели.
-func (s *session) searchEngineFor() (llm.Engine, error) {
-	if s.searchEngine != nil {
-		return s.searchEngine, nil
-	}
-	eng, err := llm.New(llm.Params{
-		Provider:      llm.ProviderPollinations,
-		RemoteModel:   s.searchModel(),
-		RemoteBaseURL: s.cfg.RemoteBaseURL,
-		Proxy:         s.cfg.Proxy(),
-		Timeout:       searchTimeout,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("search engine: %w", err)
-	}
-	s.searchEngine = eng
-	return eng, nil
-}
-
-func (s *session) searchModel() string {
-	if m := strings.TrimSpace(s.cfg.SearchModel); m != "" {
-		return m
-	}
-	return config.DefaultSearchModel
-}
-
 // toolSpecs возвращает схемы инструментов, видимые модели в текущем режиме.
 // В help-режиме run_command исключён: режим учит и ничего не выполняет, и
 // модель не должна даже видеть такую возможность.
@@ -380,9 +291,11 @@ func (s *session) registerOptionalTools() {
 		return "", errors.New("websearch must go through the provider search model")
 	})
 	s.tools.Register(tools.TodoSpec(), tools.NewTodoRunner(s.todos))
-	for name := range s.plugins {
-		pluginName := strings.TrimPrefix(name, "plugin_")
-		s.tools.Register(tools.PluginSpec(pluginName), func(context.Context, string) (string, error) {
+	for _, plugin := range s.plugins {
+		if !plugin.Advertised() {
+			continue
+		}
+		s.tools.Register(tools.PluginSpecFor(plugin), func(context.Context, string) (string, error) {
 			return "", errors.New("plugins must run through the policy gate")
 		})
 	}
@@ -475,17 +388,20 @@ func (s *session) runCommandTool(ctx context.Context, call llm.ToolCall, out io.
 
 // runPluginTool runs an allowlisted dmsh-* helper. It goes through the same
 // gates as run_command: mode/dry-run, policy, confirmation, audit. Arguments
-// are passed as argv to exec, never through a shell.
+// are passed as argv to exec, never through a shell. With a manifest the call
+// is validated against the declared schema first.
 func (s *session) runPluginTool(ctx context.Context, call llm.ToolCall, out io.Writer) string {
 	plugin, ok := s.plugins[call.Name]
 	if !ok {
 		return tools.EncodeResult(tools.Result{OK: false, Error: "plugin is not allowlisted: " + call.Name})
 	}
-	var args tools.PluginArgs
-	if err := call.DecodeArgs(&args); err != nil {
-		return tools.EncodeResult(tools.Result{OK: false, Error: "invalid arguments: " + err.Error()})
+	if plugin.ManifestErr != "" {
+		return tools.EncodeResult(tools.Result{
+			OK:    false,
+			Error: "plugin manifest is invalid: " + plugin.ManifestErr,
+		})
 	}
-	argv, err := tools.SplitArgs(args.Args)
+	argv, err := tools.PluginArgv(plugin, call.Arguments)
 	if err != nil {
 		return tools.EncodeResult(tools.Result{OK: false, Error: err.Error()})
 	}
@@ -495,9 +411,9 @@ func (s *session) runPluginTool(ctx context.Context, call llm.ToolCall, out io.W
 
 	display := tools.PluginPrefix + plugin.Name
 	if len(argv) > 0 {
-		display += " " + args.Args
+		display += " " + strings.Join(argv, " ")
 	}
-	dec := policy.Evaluate(display, prompt.RiskMedium, s.cfg.DangerPatterns, s.cfg.SuspiciousPatterns)
+	dec := policy.Evaluate(display, tools.PluginRisk(plugin), s.cfg.DangerPatterns, s.cfg.SuspiciousPatterns)
 	if dec.Allowed && allowlisted(display, s.cfg.Allowlist) {
 		dec.Risk = prompt.RiskLow
 	}

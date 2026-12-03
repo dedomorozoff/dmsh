@@ -225,6 +225,7 @@ func NewRootCmdWithConfig(cfg config.Config, firstRun ...bool) *cobra.Command {
 	})
 	cmd.AddCommand(newPlanCmd(rf))
 	cmd.AddCommand(newDocCmd(rf))
+	cmd.AddCommand(newPluginCmd(rf))
 	cmd.AddCommand(newVersionCmd())
 	cmd.AddCommand(newDoctorCmd())
 	cmd.AddCommand(newConfigCmd())

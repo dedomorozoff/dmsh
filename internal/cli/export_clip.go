@@ -2,10 +2,20 @@ package cli
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"runtime"
 	"strings"
 )
+
+// writeExportFile writes the exported command with owner-only permissions. The
+// command may contain a token, and /export used to leave it world-readable.
+func writeExportFile(path string, data []byte) error {
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return err
+	}
+	return os.Chmod(path, 0o600)
+}
 
 // clipboardWrite — точка подмены для тестов: в CI нет ни clip, ни xclip.
 var clipboardWrite = copyToClipboard

@@ -118,7 +118,14 @@
   schemas and the safe implementations.
 - `websearch` belongs to Pollinations only: its search model is hosted there.
   Ollama and the local GGUF must refuse it instead of silently answering from
-  memory.
+  memory. Results are model-generated: label them and validate URLs instead of
+  implying that dmsh fetched the pages.
+- Plugins are allowlisted `dmsh-*` helpers in `PATH`. A sidecar
+  `dmsh-<name>.json` may declare the tool schema (`parameters`), `positional`
+  args and `capabilities`; arguments are validated and passed as argv, never
+  through a shell. Capabilities only raise the risk, and a broken manifest is
+  not advertised (`dmsh plugin list`, `/plugins`). Without a manifest the
+  legacy single `args` string stays.
 - `internal/executor` also owns the interactive path: `terminal.go` declares
   the shared surface, `terminal_unix.go` and `terminal_windows.go` implement
   it. `Run` buffers output; `StartTerminal` gives a caller the pty itself.

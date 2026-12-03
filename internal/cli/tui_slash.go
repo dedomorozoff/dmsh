@@ -16,7 +16,7 @@ import (
 // Mode switches come first so they are visible in the truncated menu.
 var slashCommands = []string{
 	"/mode", "/shell", "/help", "/clear", "/exit", "/quit",
-	"/history", "/cd", "/pwd", "/model", "/models", "/setup", "/settings", "/proxy", "/mouse", "/todo", "/plan", "/doc", "/stats", "/bind", "/alias", "/export", "/retry", "/search", "/copy", "/undo", "/context", "/compact",
+	"/history", "/cd", "/pwd", "/model", "/models", "/setup", "/settings", "/proxy", "/mouse", "/todo", "/plan", "/plugins", "/doc", "/stats", "/bind", "/alias", "/export", "/retry", "/search", "/copy", "/undo", "/context", "/compact",
 }
 
 // slashDesc — one-line descriptions for the "/" menu.
@@ -32,6 +32,7 @@ var slashDesc = map[string]string{
 	"/mouse":    "toggle mouse UI / native text selection and copy",
 	"/todo":     "the model's task list: click a task to mark it done",
 	"/plan":     "plan: /plan <request>, review in /todo, then /plan run or /plan resume",
+	"/plugins":  "allowlisted plugins: manifests, capabilities and paths",
 	"/doc":      "search project documentation (README, docs) with file:line refs",
 	"/stats":    "session statistics",
 	"/search":   "search the output (Ctrl+F), F3 for the next match",
@@ -209,6 +210,8 @@ func (m tuiModel) handleSlash(line string) (tea.Model, tea.Cmd) {
 		return m, nil
 	case line == "/todo", line == "todo":
 		return m.openTodoMenu(), nil
+	case line == "/plugins", line == "plugins":
+		return m.openPluginsMenu(), nil
 	case strings.HasPrefix(line, "/todo "):
 		handleTodo(strings.TrimSpace(strings.TrimPrefix(line, "/todo ")), io.Discard, m.s)
 		m.addLine(fmt.Sprintf("%s=== todo (%d open) ===%s",
@@ -397,7 +400,7 @@ func (m *tuiModel) handleExport(line string) {
 	parts := strings.Fields(line)
 	if len(parts) >= 3 && parts[1] == "last" && parts[2] == ">" && len(parts) >= 4 {
 		filePath := strings.Join(parts[3:], " ")
-		if err := os.WriteFile(filePath, []byte(lastCmd+"\n"), 0644); err != nil {
+		if err := writeExportFile(filePath, []byte(lastCmd+"\n")); err != nil {
 			m.addLine(fmt.Sprintf("%scould not write file: %v%s", colorRed, err, colorReset))
 			return
 		}

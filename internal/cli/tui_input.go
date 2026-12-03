@@ -93,6 +93,9 @@ func (m tuiModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.state == tuiTodoMenu {
 		return m.handleTodoMenuKey(msg)
 	}
+	if m.state == tuiPluginMenu {
+		return m.handlePluginsMenuKey(msg)
+	}
 	if m.state == tuiTerminal {
 		return m.handleTerminalKey(msg)
 	}

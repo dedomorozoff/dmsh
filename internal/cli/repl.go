@@ -288,6 +288,7 @@ func runSingleCommandWithCorrection(ctx context.Context, s *session, rf *rootFla
 	}
 
 	if handled, shouldExit, err := runBuiltin(resp.Command, out, errW, s.recent); handled {
+		s.auditBuiltin(resp.Command)
 		if err != nil {
 			return err
 		}

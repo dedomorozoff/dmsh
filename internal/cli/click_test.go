@@ -147,9 +147,9 @@ func TestModalRowsClickable(t *testing.T) {
 		m := tc.open(newTestTui())
 		m.width, m.height = 100, 30
 		regions := m.clickRegions()
-		// Окно задач бывает пустым, и кликать в нём нечего — это отдельный
-		// случай (TestTodoWindowOnEmptyList).
-		if tc.name == "todo" {
+		// Окно задач и окно плагинов бывают пустыми, и кликать в них нечего —
+		// это отдельный случай (TestTodoWindowOnEmptyList).
+		if tc.name == "todo" || tc.name == "plugins" {
 			continue
 		}
 		if len(regions) == 0 {

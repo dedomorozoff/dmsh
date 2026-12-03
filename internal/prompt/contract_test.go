@@ -223,3 +223,20 @@ func TestParse_FallbackParser(t *testing.T) {
 		t.Fatal("expected parse to fail for a truncated command string")
 	}
 }
+
+// ask/run are the CLI one-shot modes: without their own block BuildSystem
+// silently described them as AI mode, and the model had no idea that one is
+// explanation-only.
+func TestBuildSystemAskAndRunModes(t *testing.T) {
+	ask := BuildSystem(Context{OS: "windows", Mode: "ask"})
+	if !strings.Contains(ask, "Mode: Ask") || !strings.Contains(ask, "Nothing is executed") {
+		t.Fatalf("ask mode missing from system prompt:\n%s", ask)
+	}
+	run := BuildSystem(Context{OS: "windows", Mode: "run"})
+	if !strings.Contains(run, "Mode: Run") {
+		t.Fatalf("run mode missing from system prompt:\n%s", run)
+	}
+	if strings.Contains(run, "Mode: Ask") || strings.Contains(ask, "Mode: Run") {
+		t.Fatal("mode blocks must not leak into each other")
+	}
+}

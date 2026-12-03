@@ -33,6 +33,7 @@ const (
 	clickToolApprovalRun                // ответ/подтверждение в окне tool-цикла
 	clickToolApprovalCancel             // отмена там же
 	clickTodoItem                       // задача в окне todo: отметить/снять
+	clickPluginItem                     // строка в окне плагинов: выделить
 	clickScrollTrack                    // дорожка полосы прокрутки
 	clickRetry                          // [ retry ] под ответом
 	clickExplain                        // [ explain ] там же
@@ -266,6 +267,11 @@ func (m tuiModel) modalRowAction(row int) (clickAction, int) {
 		if i := row - l.firstRowIdx + l.start; i >= l.start && i < l.end {
 			return clickTodoItem, i
 		}
+	case tuiPluginMenu:
+		l := m.pluginsLayout()
+		if i := row - l.firstRowIdx + l.start; i >= l.start && i < l.end {
+			return clickPluginItem, i
+		}
 	}
 	return clickNone, 0
 }
@@ -352,6 +358,9 @@ func (m tuiModel) runClick(act clickAction, arg int) (tea.Model, tea.Cmd) {
 	case clickTodoItem:
 		m.todoIdx = arg
 		return m.toggleTodoAt(arg, m.todoItems()), nil
+	case clickPluginItem:
+		m.pluginIdx = arg
+		return m, nil
 	case clickScrollTrack:
 		return m.scrollToRow(arg), nil
 	case clickRetry, clickExplain, clickOpenShell:

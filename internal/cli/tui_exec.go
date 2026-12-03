@@ -128,14 +128,10 @@ func (m tuiModel) startLLMStream(mode, input string) (tuiModel, tea.Cmd) {
 
 	go func() {
 		resp, raw, err := m.s.askStream(m.streamCtx, mode, input, w)
-		if buf.Len() > 0 {
-			select {
-			case tokenCh <- tokenMsg{text: buf.String()}:
-			default:
-			}
-			buf.Reset()
-		}
-		doneCh <- streamResult{resp: resp, raw: raw, err: err}
+		// Whatever the writer has not flushed rides with the completion: a
+		// non-blocking send here could silently drop the end of the answer.
+		tail := buf.String()
+		doneCh <- streamResult{resp: resp, raw: raw, err: err, tail: tail}
 	}()
 
 	return m, waitForToken(tokenCh, doneCh)
@@ -175,6 +171,7 @@ func (m tuiModel) runCommand(resp prompt.Response) (tuiModel, tea.Cmd) {
 	m.addLine(fmt.Sprintf("\n%s$ %s%s", colorCyan, resp.Command, colorReset))
 	m.addLine(fmt.Sprintf("%s%s%s", gray, strings.Repeat("─", 40), colorReset))
 	if handled, shouldExit, err := runBuiltin(resp.Command, io.Discard, io.Discard, m.s.recent); handled {
+		m.s.auditBuiltin(resp.Command)
 		if err != nil {
 			m.addLine(fmt.Sprintf("%s%s%s", colorRed, err, colorReset))
 		}
@@ -359,6 +356,7 @@ func (m tuiModel) autoCorrect(resp prompt.Response, res executor.Result) (tuiMod
 // выполняются сразу — им фон не нужен.
 func (m tuiModel) startDirectCommand(cmd string) (tuiModel, tea.Cmd) {
 	if handled, shouldExit, err := runBuiltin(cmd, io.Discard, io.Discard, m.s.recent); handled {
+		m.s.auditBuiltin(cmd)
 		if err != nil {
 			m.addLine(fmt.Sprintf("%s%s%s", colorRed, err, colorReset))
 		}
@@ -413,13 +411,37 @@ func (m tuiModel) finishDirectCommand(msg directDoneMsg) (tuiModel, tea.Cmd) {
 	return m, nil
 }
 
+// waitForToken delivers the next streamed token or the completion. When done
+// is ready while tokens are still queued, the select may pick done: those
+// tokens are folded into the completion message instead of being dropped.
 func waitForToken(ch <-chan tokenMsg, done <-chan streamResult) tea.Cmd {
 	return func() tea.Msg {
 		select {
 		case tok := <-ch:
 			return tok
 		case res := <-done:
-			return streamDoneMsg{resp: res.resp, err: res.err}
+			return finishStream(ch, res)
 		}
 	}
+}
+
+// finishStream drains the tokens already buffered, in order, and appends the
+// writer's final buffer. The drain is non-blocking, so it neither spins nor
+// stalls; a closed channel ends it too.
+func finishStream(ch <-chan tokenMsg, res streamResult) streamDoneMsg {
+	var tail strings.Builder
+drain:
+	for {
+		select {
+		case tok, ok := <-ch:
+			if !ok {
+				break drain
+			}
+			tail.WriteString(tok.text)
+		default:
+			break drain
+		}
+	}
+	tail.WriteString(res.tail)
+	return streamDoneMsg{resp: res.resp, err: res.err, tail: tail.String()}
 }

@@ -131,6 +131,7 @@ func runOneShot(cmd *cobra.Command, rf *rootFlags, input string) error {
 		}
 	}
 	if handled, _, err := runBuiltin(resp.Command, cmd.OutOrStdout(), cmd.ErrOrStderr(), s.recent); handled {
+		s.auditBuiltin(resp.Command)
 		if err != nil {
 			return err
 		}

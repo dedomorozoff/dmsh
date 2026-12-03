@@ -43,6 +43,8 @@ func modalCases() []struct {
 		}},
 		{"todo", func(m tuiModel) tuiModel { return m.openTodoMenu() }},
 		{"todo filled", func(m tuiModel) tuiModel { return todoTuiWithTasks(3).openTodoMenu() }},
+		{"plugins", func(m tuiModel) tuiModel { return m.openPluginsMenu() }},
+		{"plugins filled", func(m tuiModel) tuiModel { return pluginsTuiWithNames(3).openPluginsMenu() }},
 	}
 }
 

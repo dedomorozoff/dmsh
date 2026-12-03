@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -160,5 +161,44 @@ func TestHistoryRedactsSecrets(t *testing.T) {
 	}
 	if strings.Contains(string(data), "sk-supersecret") {
 		t.Fatalf("history leaked secret:\n%s", data)
+	}
+}
+
+// /export last > file writes a command that may carry a token: the file must
+// stay owner-only, like history and audit.
+func TestExportFileIsPrivate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "last.txt")
+	s := &session{cfg: config.Config{}}
+	s.recent = []string{`echo hello`}
+	var out bytes.Buffer
+	handleExport("/export last > "+path, &out, s)
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("export file: %v (%s)", err, out.String())
+	}
+	if !strings.Contains(string(data), "echo hello") {
+		t.Fatalf("export file = %q", data)
+	}
+	assertPrivatePerm(t, path)
+}
+
+// Builtins run in-process and never reach the executor; they still belong in
+// the audit trail.
+func TestBuiltinCommandsAreAudited(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "audit.jsonl")
+	s := &session{cfg: config.Config{AuditFile: path}}
+	s.auditBuiltin("cd ..")
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("audit file: %v", err)
+	}
+	var entry AuditEntry
+	if err := json.Unmarshal([]byte(strings.TrimSpace(string(data))), &entry); err != nil {
+		t.Fatalf("audit line is not JSON: %v\n%s", err, data)
+	}
+	if entry.Command != "cd .." || entry.Source != "builtin" || !entry.Allowed {
+		t.Fatalf("unexpected builtin audit entry: %+v", entry)
 	}
 }

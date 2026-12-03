@@ -298,11 +298,41 @@ Notes:
 
 External `dmsh-*` executables in `PATH` can be exposed as model tools. List
 their names in the config (`plugin_allowlist: ["git"]`); an empty list means the
-feature is off. An allowlisted `dmsh-git` becomes the tool `plugin_git`, with a
-single string of arguments. Arguments are split into argv and passed directly
-to the executable — no shell is involved. Every call still goes through the
-same policy check, confirmation and audit log as `run_command`; in dry-run or
-help mode no plugin is advertised or executed.
+feature is off. An allowlisted `dmsh-git` becomes the tool `plugin_git`.
+Arguments are passed as argv directly to the executable — no shell is involved.
+Every call still goes through the same policy check, confirmation and audit log
+as `run_command`; in dry-run or help mode no plugin is advertised or executed.
+
+A plugin may describe its arguments with a sidecar manifest, `dmsh-<name>.json`
+next to the executable:
+
+```json
+{
+  "schema_version": 1,
+  "name": "git",
+  "description": "Inspect a repository",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "action": {"type": "string", "enum": ["status", "log", "diff"]},
+      "path": {"type": "string"},
+      "short": {"type": "boolean"}
+    },
+    "required": ["action"]
+  },
+  "positional": ["action", "path"],
+  "capabilities": ["read_only"]
+}
+```
+
+With a manifest the model sees a typed schema: `positional` fields become bare
+argv words in the listed order, other fields become `--flag value` (booleans
+only when true, arrays repeat the flag). Unknown, missing or mistyped arguments
+are rejected before anything runs. `capabilities` (`read_only`, `network`,
+`mutating`) can only raise the risk of a call: `network`/`mutating` are high
+risk. A broken manifest is not advertised; `dmsh plugin list` and the TUI
+`/plugins` window show the error. Plugins without a manifest keep the legacy
+single `args` string.
 - `websearch` issues a second request to the same endpoint with a search
   model (`gemini-search` by default, `--search-model` to change). It is only
   available for the `pollinations` provider — that model is hosted there.
@@ -440,6 +470,7 @@ model asked"). `y` runs, `Enter` / `Esc` / `n` cancel, and the `[ run ]` /
 | `dmsh audit` | audit log of executed commands (add `--json` for raw lines) |
 | `dmsh doc <query>` | search project docs and print `file:line` references (`--dir`, `--limit`, `--json`) |
 | `dmsh plan <request>` | build a reviewed checklist and run its steps (`--run`) |
+| `dmsh plugin list` | allowlisted `dmsh-*` helpers, their manifests and capabilities (`--json`) |
 
 `dmsh doc` indexes the Markdown guides in the current directory into a SQLite
 file under the dmsh config directory and ranks chunks lexically; each result

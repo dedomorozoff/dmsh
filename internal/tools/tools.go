@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"runtime"
 	"sort"
 	"strconv"
@@ -116,127 +115,6 @@ func NewRegistry() *Registry {
 	r.Register(SystemInfoSpec(), runSystemInfo)
 	return r
 }
-
-// Restrict ограничивает read_file и list_dir списком корневых каталогов.
-// Если список пуст, ограничений нет. Метод возвращает реестр для цепочки.
-func (r *Registry) Restrict(roots ...string) *Registry {
-	r.roots = normalizeRoots(roots)
-	return r
-}
-
-// DefaultRoots возвращает безопасные корни для файловых инструментов:
-// рабочий каталог, домашний каталог пользователя и временный каталог.
-func DefaultRoots() []string {
-	var roots []string
-	if cwd, err := os.Getwd(); err == nil {
-		roots = append(roots, cwd)
-	}
-	if home, err := os.UserHomeDir(); err == nil {
-		roots = append(roots, home)
-	}
-	if tmp := os.TempDir(); tmp != "" {
-		roots = append(roots, tmp)
-	}
-	return roots
-}
-
-func normalizeRoots(roots []string) []string {
-	seen := make(map[string]bool, len(roots))
-	out := make([]string, 0, len(roots))
-	for _, root := range roots {
-		root = strings.TrimSpace(root)
-		if root == "" {
-			continue
-		}
-		abs, err := filepath.Abs(root)
-		if err != nil {
-			continue
-		}
-		abs = filepath.Clean(abs)
-		if resolved, err := resolvePath(abs); err == nil {
-			abs = resolved
-		}
-		key := pathKey(abs)
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		out = append(out, abs)
-	}
-	return out
-}
-
-// resolvePath раскрывает симлинки и короткие (8.3) имена Windows у пути,
-// которого может ещё не быть: разрешается ближайший существующий родитель.
-// Без этого write_file в новый файл не проходил проверку корней, когда
-// %TEMP% на Windows приходит в коротком виде (RUNNER~1).
-func resolvePath(path string) (string, error) {
-	resolved, err := filepath.EvalSymlinks(path)
-	if err == nil {
-		return resolved, nil
-	}
-	if !os.IsNotExist(err) {
-		return "", err
-	}
-	parent := filepath.Dir(path)
-	if parent == path {
-		return path, nil
-	}
-	resolvedParent, err := resolvePath(parent)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(resolvedParent, filepath.Base(path)), nil
-}
-
-func pathKey(path string) string {
-	path = filepath.Clean(path)
-	if runtime.GOOS == "windows" {
-		return strings.ToLower(path)
-	}
-	return path
-}
-
-func (r *Registry) checkPath(path string) error {
-	if len(r.roots) == 0 {
-		return nil
-	}
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return fmt.Errorf("resolve path: %w", err)
-	}
-	abs = filepath.Clean(abs)
-	resolved, err := resolvePath(abs)
-	if err != nil {
-		return fmt.Errorf("resolve path: %w", err)
-	}
-	abs = resolved
-	for _, root := range r.roots {
-		if withinRoot(abs, root) {
-			return nil
-		}
-	}
-	return fmt.Errorf("access to %s is outside the allowed roots", path)
-}
-
-func withinRoot(target, root string) bool {
-	t, k := pathKey(target), pathKey(root)
-	if t == k {
-		return true
-	}
-	rel, err := filepath.Rel(k, t)
-	if err != nil {
-		return false
-	}
-	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return false
-	}
-	return !filepath.IsAbs(rel)
-}
-
-// CheckPath проверяет, что путь внутри разрешённых корней (если они заданы).
-// Используется побочными инструментами вызывающей стороны.
-func (r *Registry) CheckPath(path string) error { return r.checkPath(path) }
 
 // Register добавляет или заменяет инструмент.
 func (r *Registry) Register(spec llm.ToolSpec, run Runner) {

@@ -100,6 +100,22 @@ You should:
 4. Prefer standard, well-known commands over clever one-liners
 `
 
+const modeAsk = `Mode: Ask (Explanation only)
+Nothing is executed in this mode: the user reads the answer.
+You should:
+1. Explain the answer in plain language (intent=explain)
+2. If a command helps, put it in "command" as a suggestion and explain what it does
+3. Never claim a command was run; never assume its output
+`
+
+const modeRun = `Mode: Run (Execute one request)
+The user wants this request executed now; the app runs only commands that pass policy and confirmation.
+You should:
+1. Prefer intent=run_command with one runnable command (or ordered "steps")
+2. Keep the explanation short: what the command does and what to expect
+3. Do not ask for confirmation in prose; the app owns that decision
+`
+
 const windowsSpecifics = `Target OS: Windows. Shell: PowerShell.
 Use PowerShell native commands where possible:
 - Files/Dirs: New-Item, Remove-Item, Get-ChildItem, Get-Content, Copy-Item, Move-Item.
@@ -136,6 +152,10 @@ func BuildSystem(ctx Context) string {
 		b.WriteString("\n" + modeHelp)
 	case "shell":
 		b.WriteString("\n" + modeShell)
+	case "ask":
+		b.WriteString("\n" + modeAsk)
+	case "run":
+		b.WriteString("\n" + modeRun)
 	}
 
 	if len(ctx.Tools) > 0 {

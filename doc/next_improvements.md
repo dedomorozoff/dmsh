@@ -197,7 +197,7 @@ answer instead».
       продолжается. Правила в `AGENTS.md` и README обновлены. Тесты —
       `approval_test.go`, новая модалка добавлена в `modalCases()`.
 
-## 9. Локальный ToolEngine (текущий трек)
+## 9. Локальный ToolEngine (закрыт 2026-12-02)
 
 - `cgoEngine` реализует `ToolEngine.Chat` (`internal/llm/engine_cgo.go`,
   сборка `-tags llama`); `stubEngine` — намеренно не.
@@ -210,3 +210,50 @@ answer instead».
 - Сборка: `go build -tags llama ./...` компилирует; линковка тестов/бинаря
   требует собранных `libllama.a`/`ggml*.a` (`make llama`), smoke-тест модели —
   `DMSH_TEST_MODEL` без модели пропускается.
+
+## 10. Прогресс 2026-12-03: P3 и хвосты §7
+
+Проверено на Windows: `go build ./...`, `go vet ./...`, `go test ./... -count=1`
+зелёные.
+
+- [x] **P3, манифесты плагинов.** Sidecar `dmsh-<name>.json` рядом с
+      исполнителем: `schema_version`, `name`, `description`, JSON-схема
+      `parameters`, `positional`, `capabilities` (`read_only`, `network`,
+      `mutating`). Аргументы валидируются (обязательные, типы, enum, лишние
+      ключи) и превращаются в argv без шелла; `positional` — голые слова,
+      остальное — `--flag value` (bool только при true, массивы повторяют
+      флаг). Capabilities могут только повышать риск. Битый манифест не
+      показывается модели, но виден в списке. Плагины без манифеста
+      сохраняют legacy-схему `args`. Тесты — `internal/tools/plugins_test.go`,
+      `internal/cli/plugin_test.go`.
+- [x] `/plugins` — окно TUI со списком плагинов, состоянием манифеста,
+      capabilities и путём; добавлено в `modalCases()`. `dmsh plugin list
+      [--json]` — тот же список в CLI.
+- [x] **Потеря токенов стрима.** `waitForToken` при готовом `done` вычитывает
+      буфер `tokenCh`, а нефинальный буфер `tuiWriter` едет в `tail`
+      завершения; транскрипт получает весь текст. Тесты —
+      `TestFinishStreamDrainsBufferedTokens`, `TestStreamedTokensReachTranscriptWhenDoneIsReady`.
+- [x] **Песочница файловых инструментов.** Внутри разрешённых корней
+      запрещены credential-каталоги (`.ssh`, `.aws`, `.gnupg`, `.kube`,
+      `.docker`, `.config/gh`, `.config/gcloud`, keyrings и т.п.), а также
+      устройства и DOS-имена (`CON`, `NUL`, `COM1-9`, `\\\\.\\`, `/dev/*`,
+      не-regular файлы). Центральная точка — `Registry.checkPath`, поэтому
+      правило действует и для write/edit/apply_patch. Тесты —
+      `sandbox_test.go`, `sandbox_unix_test.go`.
+- [x] `/export last > file` пишет файл с правами 0600 (команда может нести
+      токен); тест `TestExportFileIsPrivate`.
+- [x] `ask`/`run` — отдельные блоки системного промпта; раньше режимы
+      доходили только строкой `Current mode` без инструкций. Тест —
+      `TestBuildSystemAskAndRunModes`.
+- [x] `websearch` честно подписан: результаты сгенерированы search-моделью,
+      URL не загружались; строки без корректного http(s)-URL отбрасываются
+      со счётчиком. Тесты — `TestWebSearchLabelsGeneratedResults`,
+      `TestHasValidResultURL`.
+
+Осталось по плану:
+
+- [x] MCP-client — оценка (P3): `doc/mcp_evaluation.md`; решение — отложить
+      до v1.0, начинать со stdio + allowlist + read-only, без автоустановки.
+- [x] Аудит builtin-команд (`cd`, `pwd`, `clear`, `which`): `session.auditBuiltin`
+      пишет их с `source: builtin`.
+- [ ] CGO e2e «модель → JSON → tool → политика → аудит» и coverage-gate в CI.

@@ -30,6 +30,7 @@ const (
 	tuiModeMenu
 	tuiDirMenu       // выбор папки кликом по текущей папке в статусной строке
 	tuiTodoMenu      // список задач модели с чекбоксами
+	tuiPluginMenu    // allowlisted plugins, manifests and capabilities
 	tuiTerminal      // терминал в окне приложения: экран занимает весь кадр
 	tuiRunning       // команда выполняется: ввод свободен, виден спиннер
 	tuiFind          // поиск по выводу: запрос в строке ввода, совпадения подсвечены
@@ -86,8 +87,7 @@ type tuiModel struct {
 	clarify clarification
 
 	searchQuery string
-	searchIdx   int
-	// findQuery — поиск по выводу. Живёт и после закрытия окна поиска:
+	searchIdx   int // findQuery — поиск по выводу. Живёт и после закрытия окна поиска:
 	// подсветка остаётся, пока её не снимут Esc, а F3 листает совпадения.
 	findQuery   string
 	findMatches []int
@@ -155,6 +155,8 @@ type tuiModel struct {
 
 	// todoIdx — выделенная задача в окне задач модели.
 	todoIdx int
+	// pluginIdx — выделенная строка в окне плагинов.
+	pluginIdx int
 
 	// actionCmd — команда последнего выполнения: после неё dmsh предлагает,
 	// что делать дальше. Пусто — панели под ответом нет.
@@ -192,6 +194,9 @@ type streamResult struct {
 	resp prompt.Response
 	raw  string
 	err  error
+	// tail is text the writer did not flush into the token channel. It rides
+	// with the completion so the end of the answer is never dropped.
+	tail string
 }
 
 type tokenMsg struct {
@@ -201,6 +206,9 @@ type tokenMsg struct {
 type streamDoneMsg struct {
 	resp prompt.Response
 	err  error
+	// tail is the text still buffered when the model finished: tokens drained
+	// from the channel plus the writer's last buffer, in order.
+	tail string
 }
 
 // planReadyMsg приходит после генерации плана: шаги уже разобраны, осталось
@@ -373,6 +381,12 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			colorGray, msg.executed, msg.failed, colorReset))
 		return m.openTodoMenu(), nil
 	case streamDoneMsg:
+		// The completion can overtake tokens still queued in the channel:
+		// print its tail before the stream state is reset and resp runs.
+		if msg.tail != "" {
+			m.appendScrollback(msg.tail)
+			m.scrollOffset = 0
+		}
 		m.streaming = false
 		m.streamed = false
 		m.streamHasContent = false
