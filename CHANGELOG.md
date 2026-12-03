@@ -7,11 +7,13 @@ and this project aims to follow [Conventional Commits](https://www.conventionalc
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-03
+
 ### Added
 - The system prompt carries the working directory's top-level entries (`prompt.Context.DirEntries`) and a tool-workflow block ("use a tool only for a fact this request needs, never to look around; stop after two failures"); the listing removes the most common first call, `list_dir .`.
 - TUI visual pass: truecolor palette with semantic roles (`theme.go`), `❯` prompt and user turns, `◆` agent lines, full-width separators, `ready to run` blocks instead of `=== ... ===`, `✓/✗` command results, rounded modal frames with accent titles capped at 88 columns, a welcome screen on an empty session, and a status line whose hints shrink instead of being cut mid-word. `NO_COLOR`, `DMSH_PLAIN=1` and `TERM=dumb` keep the plain-text output.
 - MCP client (`internal/mcp`): stdio JSON-RPC, `initialize` → `tools/list` → `tools/call`, timeouts and process-tree shutdown. Servers run only from `mcp_allowlist`; tools appear as `mcp_<server>_<tool>`, are marked untrusted in the prompt, refused in help mode and dry-run, confirmed, audited with `source: mcp`, and never dropped below medium risk (`readOnlyHint`); unannotated tools are high risk. `dmsh mcp list [--probe] [--json]` and `/mcp` show the state; no HTTP transport, resources, prompts or auto-install.
-- `cmd/covergate` and a `coverage` CI job: total statement coverage below 65% fails the build (`make cover-check`, `COVER_MIN` overrides). Local run: 70.2%.
+- `cmd/covergate` and a `coverage` CI job: total statement coverage below 65% fails the build (`make cover-check`, `COVER_MIN` overrides). Local run: 70.4%.
 - End-to-end tool-loop test (`TestToolLoopAuditsAllowedAndBlockedCommands`): a model tool call goes through policy, the executor and the audit log, and both the allowed and the blocked command land in the audit file with the right decision.
 - Plugin manifests: a `dmsh-<name>.json` sidecar declares the tool schema (`parameters`), `positional` arguments, `description` and `capabilities`; typed arguments are validated and mapped to argv without a shell, and capabilities can only raise the call risk. `dmsh plugin list` and the TUI `/plugins` window show discovered plugins, manifest state and capabilities. Plugins without a manifest keep the legacy `args` string.
 - MCP-client evaluation (`doc/mcp_evaluation.md`): recommended to defer until v1.0, starting with stdio, an allowlist and read-only tools.
