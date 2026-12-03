@@ -318,8 +318,8 @@ func (s *session) runCommandTool(ctx context.Context, call llm.ToolCall, out io.
 		return tools.EncodeResult(tools.Result{OK: false, Error: err.Error()})
 	}
 
-	dec := policy.Evaluate(command, prompt.RiskMedium, s.cfg.DangerPatterns, s.cfg.SuspiciousPatterns)
-	if dec.Allowed && allowlisted(command, s.cfg.Allowlist) {
+	dec := commandPolicy(s.cfg.Shell, command, prompt.RiskMedium, &s.cfg)
+	if dec.Allowed && allowlistedScript(&s.cfg, s.cfg.Shell, command) {
 		dec.Risk = prompt.RiskLow
 	}
 	if !dec.Allowed {

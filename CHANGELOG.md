@@ -8,6 +8,8 @@ and this project aims to follow [Conventional Commits](https://www.conventionalc
 ## [Unreleased]
 
 ### Added
+- `cmd/covergate` and a `coverage` CI job: total statement coverage below 65% fails the build (`make cover-check`, `COVER_MIN` overrides). Local run: 70.2%.
+- End-to-end tool-loop test (`TestToolLoopAuditsAllowedAndBlockedCommands`): a model tool call goes through policy, the executor and the audit log, and both the allowed and the blocked command land in the audit file with the right decision.
 - Plugin manifests: a `dmsh-<name>.json` sidecar declares the tool schema (`parameters`), `positional` arguments, `description` and `capabilities`; typed arguments are validated and mapped to argv without a shell, and capabilities can only raise the call risk. `dmsh plugin list` and the TUI `/plugins` window show discovered plugins, manifest state and capabilities. Plugins without a manifest keep the legacy `args` string.
 - MCP-client evaluation (`doc/mcp_evaluation.md`): recommended to defer until v1.0, starting with stdio, an allowlist and read-only tools.
 - `/plan resume`: persisted plan (`<session>.plan.json`) restores open steps and runs them; `/plan run` unchanged.
@@ -21,6 +23,8 @@ and this project aims to follow [Conventional Commits](https://www.conventionalc
 - Policy now derives a risk floor from the command itself; a model-supplied `risk_level: low` can no longer downgrade mutating or network commands.
 
 ### Fixed
+- Policy and the allowlist now judge the script the shell will actually run (`executor.Script`), not the wrapper: `pwsh -Command "rm -rf build"` with `pwsh` allowlisted used to drop to low risk and run without confirmation. Both forms are evaluated and the stricter decision wins.
+- The debug log and its directory are created owner-only (0600/0700); previously the directory was world-readable (0755).
 - Builtin commands (`cd`, `pwd`, `which`, ...) are now written to the audit log with `source: builtin`; they run in-process and previously left no trail.
 - `websearch` output is now labelled as model-generated with unverified URLs; lines without a well-formed http(s) URL are omitted and counted instead of looking like fetched results.
 - `/export last > file` writes the command with owner-only permissions (0600) instead of 0644.

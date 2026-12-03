@@ -126,6 +126,23 @@ func assertPrivatePerm(t *testing.T, path string) {
 	}
 }
 
+// assertPrivateDir проверяет, что каталог служебных файлов закрыт от других
+// пользователей. На Windows биты прав не отражают ACL, поэтому проверка
+// только на unix-подобных системах.
+func assertPrivateDir(t *testing.T, dir string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		return
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o700 {
+		t.Fatalf("%s perm = %o, want 700", dir, perm)
+	}
+}
+
 func TestAuditRedactsSecrets(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "audit.jsonl")
 	s := &session{cfg: config.Config{AuditFile: path, RemoteAPIKey: "sk-supersecret"}}

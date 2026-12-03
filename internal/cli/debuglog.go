@@ -3,11 +3,10 @@ package cli
 import (
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
+	"github.com/dedomorozoff/dmsh/internal/fsutil"
 	"github.com/dedomorozoff/dmsh/internal/redact"
 )
 
@@ -25,10 +24,7 @@ func newDebugLogger(enabled bool, path string, secrets ...string) (*debugLogger,
 	if path == "" {
 		path = "dmsh-debug.log"
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil && filepath.Dir(path) != "." {
-		return nil, err
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	f, err := fsutil.AppendPrivate(path)
 	if err != nil {
 		return nil, err
 	}

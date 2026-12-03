@@ -39,6 +39,18 @@ jobs:
       - run: go mod download
       - run: go test -race ./... -count=1 -timeout 15m
 
+  coverage:
+    name: coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: go mod download
+      - run: go test ./... -count=1 -coverprofile=cover.out
+      - run: go run ./cmd/covergate -profile cover.out -min 65
+
   lint:
     runs-on: ubuntu-latest
     steps:

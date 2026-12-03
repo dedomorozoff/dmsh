@@ -544,6 +544,7 @@ make dist-macos        # macOS archive
 make dist-windows      # Windows archive
 make dist-all          # everything except Arch
 make test              # go test ./...
+make cover-check       # go test + coverage gate (COVER_MIN, default 65%)
 ```
 
 See `make help` for flags and details.

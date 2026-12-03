@@ -87,7 +87,12 @@
 - `run_command` tool calls must reuse `policy.Evaluate` + allowlist +
   confirmation + audit log. In `dry-run` they are refused. The policy derives
   a risk floor from the command itself; a model-supplied `risk_level` may only
-  raise it. In the TUI a confirmation or question suspends the tool loop and
+  raise it. Policy and the allowlist judge the script the shell will run, not
+  the wrapper: `executor.Script` strips a redundant same-shell wrapper
+  (`bash -c "..."`), `commandPolicy` keeps the stricter of the raw and the
+  unwrapped decision, and `allowlistedScript` never lets `pwsh` in the
+  allowlist auto-approve an arbitrary inner script. In the TUI a confirmation
+  or question suspends the tool loop and
   opens a modal through `toolApprover` (`Program.Send` → `toolApprovalMsg` →
   reply channel), so the loop resumes with the user's answer. Without a dialog
   (no input reader and no approver) the call is refused and the model returns

@@ -174,6 +174,59 @@ func TestToolLoopUsesReadOnlyTools(t *testing.T) {
 	}
 }
 
+// The end-to-end contract: model tool call -> policy -> executor -> audit ->
+// final JSON. The audit is the only place a later investigation can see what
+// the model actually tried, so both an allowed and a blocked call must land
+// there with the right decision.
+func TestToolLoopAuditsAllowedAndBlockedCommands(t *testing.T) {
+	audit := filepath.Join(t.TempDir(), "audit.jsonl")
+	eng := &toolFakeEngine{replies: []llm.Message{
+		{Role: llm.RoleAssistant, ToolCalls: []llm.ToolCall{
+			{ID: "c1", Type: "function", Name: tools.NameRunCommand, Arguments: `{"command":"echo dmsh-audit-marker"}`},
+		}},
+		{Role: llm.RoleAssistant, ToolCalls: []llm.ToolCall{
+			{ID: "c2", Type: "function", Name: tools.NameRunCommand, Arguments: `{"command":"rm -rf /"}`},
+		}},
+		{Role: llm.RoleAssistant, Content: `{"intent":"explain","explanation":"done"}`},
+	}}
+	s := newToolSession(t, eng)
+	s.cfg.AuditFile = audit
+	s.setAutoYes(true)
+
+	resp, _, err := s.askStream(context.Background(), "run", "run the checks", io.Discard)
+	if err != nil {
+		t.Fatalf("askStream: %v", err)
+	}
+	if resp.Intent != prompt.IntentExplain {
+		t.Fatalf("intent = %q, want explain", resp.Intent)
+	}
+
+	data, err := os.ReadFile(audit)
+	if err != nil {
+		t.Fatalf("audit file: %v", err)
+	}
+	var entries []AuditEntry
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var e AuditEntry
+		if err := json.Unmarshal([]byte(line), &e); err != nil {
+			t.Fatalf("audit line is not JSON: %v (%s)", err, line)
+		}
+		entries = append(entries, e)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("audit entries = %d, want 2: %+v", len(entries), entries)
+	}
+	if entries[0].Source != "tool" || !entries[0].Allowed || !strings.Contains(entries[0].Command, "dmsh-audit-marker") {
+		t.Fatalf("allowed call audit = %+v", entries[0])
+	}
+	if entries[1].Allowed || !strings.Contains(entries[1].Command, "rm -rf /") {
+		t.Fatalf("blocked call audit = %+v", entries[1])
+	}
+}
+
 func TestToolLoopStopsAfterMaxSteps(t *testing.T) {
 	eng := &toolFakeEngine{replies: []llm.Message{
 		{Role: llm.RoleAssistant, ToolCalls: []llm.ToolCall{

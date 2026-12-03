@@ -15,6 +15,7 @@ dmsh-windows-*.exe
 
 # Go
 vendor/
+cover.out
 
 # llama.cpp build dirs
 third_party/llama.cpp/build/

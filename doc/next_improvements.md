@@ -161,6 +161,8 @@ answer instead».
   дропает токены при переполнении канала.
 - **Политика проверяет строку до `unwrapShellCommand`**, а исполняет после
   (`executor.go:29`) — семантики проверяемой и исполняемой строки расходятся.
+  Исправлено: `executor.Script` — единственная точка снятия обёртки, политика
+  и allowlist судят именно её, а решение берётся строже из двух форм.
 - **Слишком широкие корни файловых инструментов:** CWD + весь home + tmp
   (включая `~/.ssh`, `~/.aws`); нужен список подкаталогов и запрет спецфайлов.
 - **Аудит не пишет builtin-команды** (`cd`, `clear`, `which`), а `/export last > file`
@@ -256,4 +258,29 @@ answer instead».
       до v1.0, начинать со stdio + allowlist + read-only, без автоустановки.
 - [x] Аудит builtin-команд (`cd`, `pwd`, `clear`, `which`): `session.auditBuiltin`
       пишет их с `source: builtin`.
-- [ ] CGO e2e «модель → JSON → tool → политика → аудит» и coverage-gate в CI.
+- [x] CGO e2e «модель → JSON → tool → политика → аудит» и coverage-gate в CI —
+      закрыто в §11.
+
+## 11. Прогресс 2026-12-03: e2e-контур, coverage-gate и хвост §7
+
+Проверено на Windows: `go build ./...`, `go build -tags llama ./...`,
+`go vet ./...`, `go test ./... -count=1`, `go test -race ./... -count=1` зелёные.
+
+- [x] **Coverage-gate.** `cmd/covergate` читает профиль `go test
+      -coverprofile`, падает ниже порога (по умолчанию 65%). В CI — отдельная
+      джоба `coverage`; локально — `make cover-check` (`COVER_MIN` меняет
+      порог). Текущее покрытие — 70.2% (7004/9971). Тесты — `cmd/covergate`.
+- [x] **E2e «модель → JSON → tool → политика → аудит».**
+      `TestToolLoopAuditsAllowedAndBlockedCommands`: два tool-вызова от
+      модели (разрешённый `echo` и запрещённый `rm -rf /`) проходят через
+      политику и исполнитель, обе записи попадают в audit-файл с верным
+      решением, финальный ответ разбирается как JSON-контракт. CGO не нужен:
+      движок за интерфейсом `llm.Engine`, поэтому тест идёт в stub-сборке.
+      Сборка `-tags llama` проверяется отдельно (компиляция) — линковку
+      с `libllama.a` по-прежнему делает `make llama`.
+- [x] **Хвост §7: политика и allowlist судят исполняемую строку.**
+      `executor.Script` снимает лишнюю обёртку той же оболочки; `commandPolicy`
+      оценивает и сырую строку, и скрипт, беря строгое решение;
+      `allowlistedScript` больше не даёт `pwsh` в allowlist
+      авто-подтверждать `pwsh -Command "rm -rf build"`. Тесты —
+      `command_policy_test.go`.

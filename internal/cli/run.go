@@ -109,16 +109,11 @@ func evaluatePolicy(resp prompt.Response, cfg *config.Config) policy.Decision {
 	if resp.Intent != prompt.IntentRunCommand {
 		return policy.Decision{Allowed: true, Risk: prompt.RiskLow}
 	}
-	var userDanger, userSuspicious []string
-	if cfg != nil {
-		userDanger = cfg.DangerPatterns
-		userSuspicious = cfg.SuspiciousPatterns
-	}
 	// Multi-step: combine per-step decisions; per-step checks re-run in execution.
 	if len(resp.Steps) > 0 {
 		combined := prompt.RiskLow
 		for _, step := range resp.Steps {
-			d := policy.Evaluate(step, resp.Risk, userDanger, userSuspicious)
+			d := commandPolicy(shellOf(cfg), step, resp.Risk, cfg)
 			if !d.Allowed {
 				return d
 			}
@@ -126,16 +121,25 @@ func evaluatePolicy(resp prompt.Response, cfg *config.Config) policy.Decision {
 				combined = d.Risk
 			}
 		}
-		if cfg != nil && allowlisted(strings.Join(resp.Steps, "\n"), cfg.Allowlist) {
+		if allowlistedScript(cfg, shellOf(cfg), strings.Join(resp.Steps, "\n")) {
 			combined = prompt.RiskLow
 		}
 		return policy.Decision{Allowed: true, Risk: combined}
 	}
-	dec := policy.Evaluate(resp.Command, resp.Risk, userDanger, userSuspicious)
-	if dec.Allowed && cfg != nil && allowlisted(resp.Command, cfg.Allowlist) {
+	dec := commandPolicy(shellOf(cfg), resp.Command, resp.Risk, cfg)
+	if dec.Allowed && allowlistedScript(cfg, shellOf(cfg), resp.Command) {
 		dec.Risk = prompt.RiskLow
 	}
 	return dec
+}
+
+// shellOf returns the configured shell, so policy and allowlist judge the
+// same script the executor will run.
+func shellOf(cfg *config.Config) string {
+	if cfg == nil {
+		return ""
+	}
+	return cfg.Shell
 }
 
 func riskOrder(r prompt.Risk) int {

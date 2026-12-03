@@ -32,6 +32,18 @@ func unwrapShellCommand(shell, command string) string {
 	return inner
 }
 
+// Script returns the command text that prepareCommand will hand to the shell:
+// a redundant same-shell wrapper is stripped. Policy must judge this string,
+// not the raw one, because the wrapper can hide the first token of the script
+// (risk floor and allowlist look at the command name).
+func Script(shell, command string) string {
+	effective := shell
+	if strings.TrimSpace(effective) == "" {
+		effective = shellArgs(shell)[0]
+	}
+	return unwrapShellCommand(effective, command)
+}
+
 func shellKind(shell string) string {
 	base := strings.ToLower(shell)
 	if i := strings.LastIndexAny(base, `/\`); i >= 0 {

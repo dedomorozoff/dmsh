@@ -279,6 +279,11 @@ test: ## Запустить все тесты
 test-race: ## Запустить тесты с детектором гонок
 	$(GO) test -race ./... -count=1
 
+.PHONY: cover-check
+cover-check: ## Проверить, что общее покрытие не ниже COVER_MIN (по умолчанию 65%)
+	$(GO) test ./... -count=1 -coverprofile=cover.out
+	$(GO) run ./cmd/covergate -profile cover.out -min $(if $(COVER_MIN),$(COVER_MIN),65)
+
 .PHONY: vet
 vet: ## Проверить код go vet
 	$(GO) vet ./...

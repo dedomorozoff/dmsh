@@ -226,6 +226,8 @@ func TestDebugLogger(t *testing.T) {
 	if strings.Contains(text, "supersecret") {
 		t.Fatalf("secret leaked into debug log: %q", text)
 	}
+	assertPrivatePerm(t, path)
+	assertPrivateDir(t, filepath.Dir(path))
 
 	off, err := newDebugLogger(false, "")
 	if err != nil {
