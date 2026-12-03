@@ -31,7 +31,9 @@ func findUnformatted(root string) []string {
 		}
 		name := d.Name()
 		if d.IsDir() {
-			if name == ".git" || name == "third_party" || name == "bin" || name == "dist" {
+			// Скрытые каталоги — кеши и служебные данные (.git, .zwork): Go-код
+			// проекта там не лежит, а модульный кеш внутри дерева ломал проверку.
+			if strings.HasPrefix(name, ".") || name == "third_party" || name == "bin" || name == "dist" {
 				return filepath.SkipDir
 			}
 			return nil
