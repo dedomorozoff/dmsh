@@ -137,12 +137,15 @@ jobs:
           esac
           BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           for arch in amd64 arm64; do
+            # CMAKE_OSX_ARCHITECTURES speaks Apple's names, not Go's.
+            osx_arch="$arch"
+            [ "$arch" = amd64 ] && osx_arch=x86_64
             rm -rf third_party/llama.cpp/build
             cmake -G "Unix Makefiles" -S third_party/llama.cpp -B third_party/llama.cpp/build \
               -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF \
               -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_SERVER=OFF -DGGML_NATIVE=OFF \
               -DCMAKE_BUILD_TYPE=Release -DGGML_METAL=OFF -DGGML_BLAS=OFF \
-              -DCMAKE_OSX_ARCHITECTURES="$arch"
+              -DCMAKE_OSX_ARCHITECTURES="$osx_arch"
             cmake --build third_party/llama.cpp/build --config Release --parallel 2
             mkdir -p "bin/$arch"
             CGO_ENABLED=1 GOOS=darwin GOARCH="$arch" go build -tags llama \
