@@ -8,6 +8,7 @@ and this project aims to follow [Conventional Commits](https://www.conventionalc
 ## [Unreleased]
 
 ### Added
+- The system prompt carries the working directory's top-level entries (`prompt.Context.DirEntries`) and a tool-workflow block ("use a tool only for a fact this request needs, never to look around; stop after two failures"); the listing removes the most common first call, `list_dir .`.
 - TUI visual pass: truecolor palette with semantic roles (`theme.go`), `❯` prompt and user turns, `◆` agent lines, full-width separators, `ready to run` blocks instead of `=== ... ===`, `✓/✗` command results, rounded modal frames with accent titles capped at 88 columns, a welcome screen on an empty session, and a status line whose hints shrink instead of being cut mid-word. `NO_COLOR`, `DMSH_PLAIN=1` and `TERM=dumb` keep the plain-text output.
 - MCP client (`internal/mcp`): stdio JSON-RPC, `initialize` → `tools/list` → `tools/call`, timeouts and process-tree shutdown. Servers run only from `mcp_allowlist`; tools appear as `mcp_<server>_<tool>`, are marked untrusted in the prompt, refused in help mode and dry-run, confirmed, audited with `source: mcp`, and never dropped below medium risk (`readOnlyHint`); unannotated tools are high risk. `dmsh mcp list [--probe] [--json]` and `/mcp` show the state; no HTTP transport, resources, prompts or auto-install.
 - `cmd/covergate` and a `coverage` CI job: total statement coverage below 65% fails the build (`make cover-check`, `COVER_MIN` overrides). Local run: 70.2%.
@@ -25,6 +26,10 @@ and this project aims to follow [Conventional Commits](https://www.conventionalc
 - Policy now derives a risk floor from the command itself; a model-supplied `risk_level: low` can no longer downgrade mutating or network commands.
 
 ### Fixed
+- The tool loop no longer spins: an identical tool call is refused without executing, a third repeat or three failures in a row end the tool phase, and the model gets one tool-free turn to answer instead of a "tool call limit reached" error. Each call now shows its target, the model's stated reason and a one-line result (entries, lines read, the first meaningful error line) in the transcript.
+- Dry-run hides `run_command`, the file-writing tools, plugins and MCP tools from the schemas, the same way help mode always did: a tool the model can see gets called, and a call that can never succeed only burns steps.
+- `run_command`'s `reason` is now actually surfaced, and `list_dir` output is compact (name plus human size, no timestamps), so a 200-entry listing no longer eats the model's context.
+- A command already run through `run_command` in the same turn is not executed again when the final JSON repeats it; the next request clears the set.
 - Policy and the allowlist now judge the script the shell will actually run (`executor.Script`), not the wrapper: `pwsh -Command "rm -rf build"` with `pwsh` allowlisted used to drop to low risk and run without confirmation. Both forms are evaluated and the stricter decision wins.
 - The debug log and its directory are created owner-only (0600/0700); previously the directory was world-readable (0755).
 - Builtin commands (`cd`, `pwd`, `which`, ...) are now written to the audit log with `source: builtin`; they run in-process and previously left no trail.

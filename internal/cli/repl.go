@@ -247,6 +247,10 @@ func runSingleCommandWithCorrection(ctx context.Context, s *session, rf *rootFla
 		fmt.Fprintln(out, dryRunNotice)
 		return nil
 	}
+	if s.ranInTurn(resp.Command) {
+		fmt.Fprintf(out, "%salready ran in this turn — not executing the same command twice%s\n", gray, reset)
+		return nil
+	}
 
 	dec := evaluatePolicy(resp, &rf.cfg)
 	if !dec.Allowed {

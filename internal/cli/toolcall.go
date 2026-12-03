@@ -53,6 +53,10 @@ func (s *session) chatWithTools(
 		{Role: llm.RoleUser, Content: user},
 	}
 
+	loop := newToolLoop()
+	var stopReason string
+
+steps:
 	for step := 0; step < maxToolSteps; step++ {
 		msg, err := s.chatStep(ctx, tc, msgs, specs, opts, pr)
 		if err != nil {
@@ -64,12 +68,33 @@ func (s *session) chatWithTools(
 
 		msgs = append(msgs, msg)
 		for _, call := range msg.ToolCalls {
+			refusal, stop := loop.before(call)
+			if stop {
+				stopReason = refusal
+				break steps
+			}
 			s.recordToolStep()
 			s.debugf("tool call name=%s", call.Name)
-			fmt.Fprintf(out, "\n%s[tool]%s %s%s%s\n", cyan, reset, cyan, call.Name, reset)
-			result := s.runToolCall(ctx, call, out)
+			for _, line := range toolCallLines(call, 0) {
+				fmt.Fprintln(out, line)
+			}
+			result := refusal
+			if result == "" {
+				result = s.runToolCall(ctx, call, out)
+			} else {
+				// Отказ видит и модель, и пользователь: иначе в транскрипте
+				// остаётся непонятная вторая попытка того же самого.
+				fmt.Fprintf(out, "  %s⚠ duplicate call skipped%s\n", colorYellow, colorReset)
+			}
 			okRes := strings.Contains(result, `"ok":true`)
 			s.debugf("tool result name=%s ok=%v bytes=%d", call.Name, okRes, len(result))
+			if !okRes {
+				if line := toolFailLine(result); line != "" {
+					fmt.Fprintln(out, line)
+				}
+			} else if line := toolOKLine(call, result); line != "" {
+				fmt.Fprintln(out, line)
+			}
 			// Список todo — состояние пользователя: без этой строки он видит
 			// только пустую строку и метку [tool], а результат уходит одной
 			// модели.
@@ -79,9 +104,38 @@ func (s *session) chatWithTools(
 				}
 			}
 			msgs = append(msgs, llm.NewToolResult(call, result))
+			if loop.after(result) {
+				stopReason = "the model kept failing; asking for a final answer"
+				break steps
+			}
 		}
 	}
+	if stopReason != "" {
+		s.debugf("tool loop stopped: %s", stopReason)
+		return s.finalAnswerWithoutTools(ctx, tc, msgs, opts, pr, stopReason)
+	}
 	return fmt.Errorf("tool call limit reached after %d steps", maxToolSteps)
+}
+
+// finalAnswerWithoutTools завершает ход без инструментов: модель получает
+// одну попытку ответить JSON-контрактом. Пользователю нужен ответ, а не
+// ошибка «цикл вызовов исчерпан» после двенадцати однотипных попыток.
+func (s *session) finalAnswerWithoutTools(
+	ctx context.Context,
+	tc llm.ToolEngine,
+	msgs []llm.Message,
+	opts llm.SamplingOptions,
+	pr *streamPrinter,
+	reason string,
+) error {
+	msgs = append(msgs, llm.Message{
+		Role: llm.RoleSystem,
+		Content: "Tool use is over for this turn: " + reason + ".\n" +
+			"Answer now with the single JSON object described in the system prompt, " +
+			"using what you already have. Do not request another tool.",
+	})
+	_, err := s.chatStep(ctx, tc, msgs, nil, opts, pr)
+	return err
 }
 
 // todoResultLine возвращает первую строку результата todo: короткое
@@ -238,19 +292,22 @@ func (s *session) runAskTool(call llm.ToolCall, out io.Writer) string {
 // В help-режиме run_command исключён: режим учит и ничего не выполняет, и
 // модель не должна даже видеть такую возможность.
 func (s *session) toolSpecs() []llm.ToolSpec {
-	if s.cfg.Mode == config.ModeHelp {
-		skip := []string{tools.NameRunCommand, tools.NameWriteFile, tools.NameEditFile, tools.NameApplyPatch}
-		for name := range s.plugins {
-			skip = append(skip, name)
-		}
-		for _, spec := range s.tools.Specs() {
-			if strings.HasPrefix(spec.Name, mcp.ToolPrefix) {
-				skip = append(skip, spec.Name)
-			}
-		}
-		return s.tools.SpecsWithout(skip...)
+	// Инструмент, который заведомо не выполнится, нельзя показывать модели:
+	// она всё равно его вызовет, потратит шаг и уйдёт в цикл. Help ничего не
+	// исполняет, dry-run тоже — набор схем у них одинаковый.
+	if s.cfg.Mode != config.ModeHelp && !s.cfg.DryRun {
+		return s.tools.Specs()
 	}
-	return s.tools.Specs()
+	skip := []string{tools.NameRunCommand, tools.NameWriteFile, tools.NameEditFile, tools.NameApplyPatch}
+	for name := range s.plugins {
+		skip = append(skip, name)
+	}
+	for _, spec := range s.tools.Specs() {
+		if strings.HasPrefix(spec.Name, mcp.ToolPrefix) {
+			skip = append(skip, spec.Name)
+		}
+	}
+	return s.tools.SpecsWithout(skip...)
 }
 
 // runCommandAllowed сообщает, можно ли выполнять команды прямо сейчас.
@@ -372,6 +429,7 @@ func (s *session) runCommandTool(ctx context.Context, call llm.ToolCall, out io.
 	}
 
 	res := executor.RunLimited(ctx, s.cfg.Shell, command, commandLimits(&s.cfg))
+	s.markRan(command)
 	s.addRecentAndHistory(command, "tool")
 	s.audit(command, "tool", dec, res)
 
@@ -464,6 +522,7 @@ func (s *session) runPluginTool(ctx context.Context, call llm.ToolCall, out io.W
 	}
 
 	res := executor.RunBinary(ctx, plugin.Path, argv...)
+	s.markRan(display)
 	s.addRecentAndHistory(display, "tool")
 	s.audit(display, "tool", dec, res)
 	content := res.Stdout

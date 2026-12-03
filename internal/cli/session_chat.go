@@ -33,6 +33,8 @@ func (s *session) askStream(ctx context.Context, mode, userInput string, out io.
 		RecentTurns:  s.turnsForPrompt(userInput),
 		Tools:        s.promptToolNames(),
 		Docs:         s.ragContext(userInput, 3),
+		DirEntries:   dirEntries(cwd, 24),
+		DryRun:       s.cfg.DryRun,
 	}
 	system := prompt.BuildSystem(pctx)
 	user := prompt.BuildUser(pctx)

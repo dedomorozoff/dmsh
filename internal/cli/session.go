@@ -91,6 +91,11 @@ type session struct {
 	autoYes     bool          // --yes: пропускать все подтверждения
 	debug       *debugLogger
 	sessionName string
+	// ranThisTurn — команды, уже выполненные инструментами в этом ходу: если
+	// модель повторит их в итоговом JSON, второй запуск был бы двойным
+	// побочным эффектом.
+	ranMu sync.Mutex
+	ran   map[string]struct{}
 }
 
 // recordRequest запоминает запрос пользователя и увеличивает счётчик.
@@ -100,6 +105,37 @@ func (s *session) recordRequest(input string) {
 	defer s.mu.Unlock()
 	s.stats.Requests++
 	s.lastInput = input
+	s.ranMu.Lock()
+	s.ran = nil
+	s.ranMu.Unlock()
+}
+
+// markRan запоминает выполненную команду до конца хода.
+func (s *session) markRan(cmd string) {
+	cmd = strings.TrimSpace(cmd)
+	if cmd == "" {
+		return
+	}
+	s.ranMu.Lock()
+	defer s.ranMu.Unlock()
+	if s.ran == nil {
+		s.ran = make(map[string]struct{}, 2)
+	}
+	s.ran[cmd] = struct{}{}
+}
+
+// ranInTurn сообщает, что эта команда уже выполнена инструментом в текущем
+// ходу. Повторный запуск того же текста — это второй побочный эффект, а не
+// новое действие.
+func (s *session) ranInTurn(cmd string) bool {
+	cmd = strings.TrimSpace(cmd)
+	if cmd == "" {
+		return false
+	}
+	s.ranMu.Lock()
+	defer s.ranMu.Unlock()
+	_, ok := s.ran[cmd]
+	return ok
 }
 
 func (s *session) recordRequestMetrics(pr *streamPrinter, dur time.Duration, err error) {

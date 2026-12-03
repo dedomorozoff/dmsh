@@ -35,6 +35,13 @@ type Context struct {
 	// Docs — автоподмешанные фрагменты проектной документации (RAG) с
 	// ссылками file:line. Считаются недоверенными данными.
 	Docs string
+	// DirEntries — верхний уровень рабочего каталога. Модель видит его без
+	// вызова list_dir: иначе первый шаг почти всегда уходит на листинг
+	// каталога, который приложению и так известен.
+	DirEntries []string
+	// DryRun включает предупреждение в промпте: выполнять ничего нельзя, даже
+	// если движок пришлёт устаревшую схему run_command.
+	DryRun bool
 }
 
 const systemPromptBase = `You are dmsh, an intelligent natural language shell assistant.
@@ -61,13 +68,26 @@ Rules:
 9. Only ask a clarifying question (intent=ask_clarification) when the request names a REAL shell task but a required argument is missing (e.g. project name, file path, host). Never ask about chit-chat or non-shell requests.
 `
 
-const toolNotice = `Tools:
-You can call these functions before answering: %s.
-Use them instead of guessing: read_file/list_dir for local state, run_command to
-check the real system, write_file/edit_file/apply_patch to create or patch files
-(shown as a diff for confirmation, reversible), websearch for facts you cannot
-see locally, todo for multi-step plans, ask only when genuinely ambiguous.
+const toolNotice = `Tools: %s.
+Call one only when the answer depends on data you cannot see: the content of a
+named file, the real output of a command, a directory the user pointed at.
+A call is not a way to explore — every call costs a user-visible round trip.
 When you answer, still return the single JSON object described above.
+`
+
+const toolWorkflow = `Tool workflow:
+1. The Environment block already gives the OS, the shell, the working directory
+   and its top-level entries. Never list the working directory and never repeat
+   a call whose result is already in the conversation.
+2. Call a tool only for a fact this request needs. "Just to look around" is not
+   a reason; guessing a flag is worse than reading the one file that defines it.
+3. Prefer the smallest action that answers the request: one correct command
+   beats a chain of inspections. If the request does not need the machine,
+   answer instead of calling anything.
+4. If a call fails, change the approach once. After two failures in a row stop
+   and say what failed, instead of retrying variations of the same command.
+5. State the purpose in the command's "reason" field: the user reads it before
+   allowing the command to run.
 `
 
 const modeAI = `Mode: AI (Auto-Execute)
@@ -75,8 +95,9 @@ You are an autonomous assistant. The user describes a task in natural language.
 You should:
 1. Generate the appropriate shell command (intent=run_command)
 2. Keep explanations minimal or omit them
-3. The system will automatically execute your command
-4. Only ask clarifying questions (intent=ask_clarification) if the request is ambiguous
+3. The app runs it after the policy check, and asks the user when the risk is not low
+4. Prefer one command that answers the request; do not chain steps the user did not ask for
+5. Only ask clarifying questions (intent=ask_clarification) if the request is ambiguous
 `
 
 const modeHelp = `Mode: Help (Explain)
@@ -160,6 +181,11 @@ func BuildSystem(ctx Context) string {
 
 	if len(ctx.Tools) > 0 {
 		fmt.Fprintf(&b, "\n"+toolNotice, strings.Join(ctx.Tools, ", "))
+		b.WriteString(toolWorkflow)
+	}
+	if ctx.DryRun {
+		b.WriteString("\nDry-run is on: nothing can be executed, so no run_command and no" +
+			" file-writing tools. Return the command in your JSON answer instead.\n")
 	}
 
 	targetOS := coalesce(ctx.OS, runtime.GOOS)
@@ -180,6 +206,10 @@ func BuildSystem(ctx Context) string {
 	fmt.Fprintf(&b, "- Shell: %s\n", coalesce(ctx.Shell, getDefaultShell(targetOS)))
 	if ctx.CWD != "" {
 		fmt.Fprintf(&b, "- CWD: %s\n", ctx.CWD)
+	}
+	if len(ctx.DirEntries) > 0 {
+		fmt.Fprintf(&b, "- Directory (already listed, do not call list_dir on it): %s\n",
+			strings.Join(ctx.DirEntries, "  "))
 	}
 	if len(ctx.RecentCmds) > 0 {
 		b.WriteString("- Recent commands:\n")

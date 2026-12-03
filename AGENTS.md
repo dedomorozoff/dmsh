@@ -112,7 +112,19 @@
 - In help mode `run_command` must be absent from the schemas
   (`tools.SpecsWithout`), not merely refused at call time: a tool the model
   can see will be called. `runCommandAllowed` re-checks the mode anyway,
-  because it can change between two steps of the same dialog.
+  because it can change between two steps of the same dialog. `toolSpecs`
+  applies the same rule to dry-run and hides plugins and MCP tools there: a
+  call that can never succeed only burns steps.
+- The tool loop guards itself in `internal/cli/toolloop.go`: a second
+  identical call is refused without executing, a third one or
+  `failureStopAfter` failures in a row end the tool phase, and the model gets
+  one tool-free turn to answer (`finalAnswerWithoutTools`) instead of a
+  "limit reached" error. `toolCallLines` prints the tool, its target and the
+  command's own `reason` before execution — the reason is for the user, not
+  for parsing.
+- A command executed by `run_command` or a plugin is remembered for the rest
+  of the turn (`session.markRan`); a final JSON answer that repeats it is not
+  executed a second time. Only the next request clears the set.
 - Terminal mode bypasses the LLM entirely and is the user's own shell; it
   is entered deliberately (Shift+Tab, `/mode shell` or `/shell`), never
   implicitly, and text typed in it must never fall through to the model.
@@ -146,6 +158,11 @@
 - `internal/executor` also owns the interactive path: `terminal.go` declares
   the shared surface, `terminal_unix.go` and `terminal_windows.go` implement
   it. `Run` buffers output; `StartTerminal` gives a caller the pty itself.
+- The system prompt carries the working directory listing
+  (`prompt.Context.DirEntries`): `list_dir` on the CWD is a defect, not a
+  first step. The workflow block in `internal/prompt` tells the model to use
+  a tool only for a fact the request needs, and to stop after two failures
+  instead of retrying variations of the same command.
 - Prefer explicit errors and deterministic behavior over "smart" hidden magic.
 - Keep comments short and only where logic is non-obvious.
 

@@ -20,6 +20,44 @@ func TestBuildSystemMentionsTools(t *testing.T) {
 	}
 }
 
+// Модель начинает с list_dir не от хорошей жизни: каталог ей неизвестен.
+// Список в окружении снимает самый частый первый вызов.
+func TestBuildSystemListsWorkingDirectory(t *testing.T) {
+	sys := BuildSystem(Context{
+		OS: "windows", CWD: `D:\proj`,
+		DirEntries: []string{"internal/", "main.go", "[1 dirs, 1 files]"},
+	})
+	if !strings.Contains(sys, "internal/") || !strings.Contains(sys, "main.go") {
+		t.Fatalf("directory entries missing:\n%s", sys)
+	}
+	if !strings.Contains(sys, "do not call list_dir") {
+		t.Fatalf("the listing must say it is already known:\n%s", sys)
+	}
+}
+
+// Без инструментов блок workflow не нужен: там нет ни list_dir, ни run_command.
+func TestBuildSystemWorkflowOnlyWithTools(t *testing.T) {
+	if strings.Contains(BuildSystem(Context{OS: "windows"}), "Tool workflow") {
+		t.Fatal("workflow block without tools")
+	}
+	sys := BuildSystem(Context{OS: "windows", Tools: []string{"list_dir"}})
+	for _, want := range []string{"Tool workflow", "Never list the working directory", "After two failures in a row stop"} {
+		if !strings.Contains(sys, want) {
+			t.Fatalf("workflow block missing %q:\n%s", want, sys)
+		}
+	}
+}
+
+func TestBuildSystemDryRunNotice(t *testing.T) {
+	sys := BuildSystem(Context{OS: "windows", DryRun: true, Tools: []string{"read_file"}})
+	if !strings.Contains(sys, "Dry-run is on") {
+		t.Fatalf("dry-run must be stated in the prompt:\n%s", sys)
+	}
+	if strings.Contains(BuildSystem(Context{OS: "windows"}), "Dry-run is on") {
+		t.Fatal("no dry-run notice without the flag")
+	}
+}
+
 func TestParse_PlainObject(t *testing.T) {
 	raw := `{"intent":"run_command","command":"ls -la","explanation":"list files","risk_level":"low","needs_confirmation":false}`
 	r, err := Parse(raw)

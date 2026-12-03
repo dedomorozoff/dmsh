@@ -142,6 +142,12 @@ func (m tuiModel) executeResponse(resp prompt.Response) (tuiModel, tea.Cmd) {
 		m.addLine("(dry-run: command not executed; set dry_run=false in config to enable)")
 		return m, nil
 	}
+	// Инструмент уже выполнил эту команду: второй запуск — второй побочный
+	// эффект, а не новое действие.
+	if m.s.ranInTurn(resp.Command) {
+		m.addLine(fmt.Sprintf("%salready ran in this turn — not executing the same command twice%s", colorGray, colorReset))
+		return m, nil
+	}
 	if m.rf.cfg.Mode == config.ModeHelp {
 		m.addLine("")
 		m.addLine(fmt.Sprintf("%s%s%s  %s%s%s", colorGreen, colorBold, "ready to run", colorGray, "(help mode: nothing is executed)", colorReset))

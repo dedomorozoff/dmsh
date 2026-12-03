@@ -309,8 +309,10 @@ func ApplyPatchSpec() llm.ToolSpec {
 // ListDirSpec — схема листинга директории.
 func ListDirSpec() llm.ToolSpec {
 	return llm.ToolSpec{
-		Name:        NameListDir,
-		Description: "List directory entries with their size and modification time.",
+		Name: NameListDir,
+		Description: "List the entries of one directory. The working directory is already " +
+			"summarised in the prompt, so do not call this to look around and never repeat " +
+			"it for the same path: name a subdirectory the request is about.",
 		Parameters: objectSchema(map[string]any{
 			"path": map[string]any{
 				"type":        "string",
@@ -341,8 +343,9 @@ func RunCommandSpec(shell string) llm.ToolSpec {
 		desc = "Run a single shell command (" + shell + ") and return its exit code, stdout and stderr."
 	}
 	return llm.ToolSpec{
-		Name:        NameRunCommand,
-		Description: desc + " Prefer it over guessing when you need the real state of the system.",
+		Name: NameRunCommand,
+		Description: desc + " Prefer it over guessing when you need the real state of the system. " +
+			"Never use it to look around: the working directory is already listed in the prompt.",
 		Parameters: objectSchema(map[string]any{
 			"command": map[string]any{
 				"type":        "string",
@@ -350,7 +353,7 @@ func RunCommandSpec(shell string) llm.ToolSpec {
 			},
 			"reason": map[string]any{
 				"type":        "string",
-				"description": "Short explanation of why this command is needed.",
+				"description": "One line the user sees before allowing the command: what it is for.",
 			},
 		}, "command"),
 	}
@@ -478,17 +481,33 @@ func (r *Registry) runListDir(_ context.Context, rawArgs string) (string, error)
 			fmt.Fprintf(&b, "...[%d more]\n", len(entries)-limit)
 			break
 		}
-		info, err := e.Info()
-		switch {
-		case err != nil:
-			b.WriteString(e.Name() + "\n")
-		case e.IsDir():
+		if e.IsDir() {
 			b.WriteString(e.Name() + "/\n")
-		default:
-			fmt.Fprintf(&b, "%s\t%d bytes\t%s\n", e.Name(), info.Size(), info.ModTime().Format("2006-01-02 15:04"))
+			continue
 		}
+		info, err := e.Info()
+		if err != nil {
+			b.WriteString(e.Name() + "\n")
+			continue
+		}
+		fmt.Fprintf(&b, "%s  %s\n", e.Name(), humanSize(info.Size()))
 	}
 	return EncodeResult(Result{OK: true, Content: b.String()}), nil
+}
+
+// humanSize держит строку листинга короткой: точные байты и время изменения
+// редко нужны модели, а вместе они удваивают размер результата.
+func humanSize(n int64) string {
+	switch {
+	case n < 1024:
+		return strconv.FormatInt(n, 10) + " B"
+	case n < 1024*1024:
+		return strconv.FormatFloat(float64(n)/1024, 'f', 0, 64) + " KB"
+	case n < 1024*1024*1024:
+		return strconv.FormatFloat(float64(n)/(1024*1024), 'f', 1, 64) + " MB"
+	default:
+		return strconv.FormatFloat(float64(n)/(1024*1024*1024), 'f', 1, 64) + " GB"
+	}
 }
 
 func runSystemInfo(_ context.Context, _ string) (string, error) {

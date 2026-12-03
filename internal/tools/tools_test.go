@@ -229,6 +229,26 @@ func TestCallListDir(t *testing.T) {
 	if strings.TrimSpace(lines[1]) != "sub/" {
 		t.Fatalf("directories must be marked: %q", lines[1])
 	}
+	if !strings.Contains(lines[0], "2 B") {
+		t.Fatalf("files must carry a compact size: %q", lines[0])
+	}
+}
+
+// Строка листинга — самый частый результат инструмента: без сжатия 200
+// записей с датами занимают почти весь контекст модели.
+func TestListDirLineIsCompact(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "data.bin"), make([]byte, 3*1024), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res := decodeResult(t, NewRegistry().Call(context.Background(), NameListDir, `{"path":"`+filepath.ToSlash(dir)+`"}`))
+	line := strings.TrimSpace(res.Content)
+	if line != "data.bin  3 KB" {
+		t.Fatalf("line = %q, want name and size only", line)
+	}
+	if strings.Contains(line, "\t") {
+		t.Fatalf("no tabs in a listing line: %q", line)
+	}
 }
 
 func TestCallListDirLimit(t *testing.T) {

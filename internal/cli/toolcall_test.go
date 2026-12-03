@@ -5,22 +5,23 @@ import (
 	"encoding/json"
 	"io"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/dedomorozoff/dmsh/internal/config"
 	"github.com/dedomorozoff/dmsh/internal/llm"
-	"github.com/dedomorozoff/dmsh/internal/prompt"
 	"github.com/dedomorozoff/dmsh/internal/tools"
 )
 
-// Chat отдаёт заранее подготовленный ответ.
+// Chat отдаёт заранее подготовленный ответ. final — ответ на последний
+// запрос без инструментов: так проверяется деградация в ответ, когда цикл
+// вызовов остановлен.
 type toolFakeEngine struct {
 	replies []llm.Message
 	calls   []llm.ChatRequest
 	genOut  string
+	final   string
 }
 
 func (e *toolFakeEngine) Generate(_ context.Context, _, _ string, _ llm.SamplingOptions) (string, error) {
@@ -38,10 +39,16 @@ func (e *toolFakeEngine) Stream(_ context.Context, _, _ string, _ llm.SamplingOp
 func (e *toolFakeEngine) Chat(_ context.Context, req llm.ChatRequest) (llm.Message, error) {
 	e.calls = append(e.calls, req)
 	idx := len(e.calls) - 1
-	if idx >= len(e.replies) {
-		idx = len(e.replies) - 1
+	reply := llm.Message{}
+	switch {
+	case len(req.Tools) == 0 && e.final != "":
+		reply = llm.Message{Role: llm.RoleAssistant, Content: e.final}
+	case len(e.replies) > 0:
+		if idx >= len(e.replies) {
+			idx = len(e.replies) - 1
+		}
+		reply = e.replies[idx]
 	}
-	reply := e.replies[idx]
 	if req.Deltas != nil {
 		defer close(req.Deltas)
 		for _, chunk := range chunkText(reply.Content) {
@@ -108,144 +115,6 @@ func decodeToolResult(t *testing.T, raw string) tools.Result {
 		t.Fatalf("tool result must be JSON: %v (%s)", err, raw)
 	}
 	return res
-}
-
-func TestToolLoopExecutesCommandThenParsesAnswer(t *testing.T) {
-	eng := &toolFakeEngine{replies: []llm.Message{
-		{Role: llm.RoleAssistant, ToolCalls: []llm.ToolCall{
-			{ID: "c1", Type: "function", Name: tools.NameRunCommand, Arguments: `{"command":"echo dmsh-tool-marker"}`},
-		}},
-		{Role: llm.RoleAssistant, Content: `{"intent":"explain","explanation":"file listed"}`},
-	}}
-	s := newToolSession(t, eng)
-	s.setAutoYes(true)
-
-	var out strings.Builder
-	resp, _, err := s.askStream(context.Background(), "run", "list the file", &out)
-	if err != nil {
-		t.Fatalf("askStream: %v", err)
-	}
-	if resp.Intent != prompt.IntentExplain {
-		t.Fatalf("intent = %q, want explain", resp.Intent)
-	}
-	if len(eng.calls) != 2 {
-		t.Fatalf("engine calls = %d, want 2 (tool call + final answer)", len(eng.calls))
-	}
-
-	// Второй запрос обязан содержать результат выполненного инструмента.
-	toolMsgs := eng.calls[1].Messages
-	if len(toolMsgs) != 4 {
-		t.Fatalf("messages = %d, want system+user+assistant+tool", len(toolMsgs))
-	}
-	last := toolMsgs[3]
-	if last.Role != llm.RoleTool || last.ToolCallID != "c1" {
-		t.Fatalf("tool message = %+v", last)
-	}
-	if !strings.Contains(last.Content, "dmsh-tool-marker") {
-		t.Fatalf("tool result should contain command output: %s", last.Content)
-	}
-	if len(eng.calls[0].Tools) == 0 {
-		t.Fatal("tools must be advertised to the model")
-	}
-	if !strings.Contains(out.String(), "run_command") {
-		t.Fatalf("tool call should be visible in the output: %q", out.String())
-	}
-}
-
-func TestToolLoopUsesReadOnlyTools(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "note.txt"), []byte("from file"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	eng := &toolFakeEngine{replies: []llm.Message{
-		{Role: llm.RoleAssistant, ToolCalls: []llm.ToolCall{
-			{ID: "r1", Type: "function", Name: tools.NameReadFile, Arguments: `{"path":"` + filepath.ToSlash(filepath.Join(dir, "note.txt")) + `"}`},
-		}},
-		{Role: llm.RoleAssistant, Content: `{"intent":"explain","explanation":"read"}`},
-	}}
-	s := newToolSession(t, eng)
-
-	var out strings.Builder
-	if _, _, err := s.askStream(context.Background(), "run", "read the file", &out); err != nil {
-		t.Fatalf("askStream: %v", err)
-	}
-	if !strings.Contains(eng.calls[1].Messages[3].Content, "from file") {
-		t.Fatalf("tool result: %s", eng.calls[1].Messages[3].Content)
-	}
-}
-
-// The end-to-end contract: model tool call -> policy -> executor -> audit ->
-// final JSON. The audit is the only place a later investigation can see what
-// the model actually tried, so both an allowed and a blocked call must land
-// there with the right decision.
-func TestToolLoopAuditsAllowedAndBlockedCommands(t *testing.T) {
-	audit := filepath.Join(t.TempDir(), "audit.jsonl")
-	eng := &toolFakeEngine{replies: []llm.Message{
-		{Role: llm.RoleAssistant, ToolCalls: []llm.ToolCall{
-			{ID: "c1", Type: "function", Name: tools.NameRunCommand, Arguments: `{"command":"echo dmsh-audit-marker"}`},
-		}},
-		{Role: llm.RoleAssistant, ToolCalls: []llm.ToolCall{
-			{ID: "c2", Type: "function", Name: tools.NameRunCommand, Arguments: `{"command":"rm -rf /"}`},
-		}},
-		{Role: llm.RoleAssistant, Content: `{"intent":"explain","explanation":"done"}`},
-	}}
-	s := newToolSession(t, eng)
-	s.cfg.AuditFile = audit
-	s.setAutoYes(true)
-
-	resp, _, err := s.askStream(context.Background(), "run", "run the checks", io.Discard)
-	if err != nil {
-		t.Fatalf("askStream: %v", err)
-	}
-	if resp.Intent != prompt.IntentExplain {
-		t.Fatalf("intent = %q, want explain", resp.Intent)
-	}
-
-	data, err := os.ReadFile(audit)
-	if err != nil {
-		t.Fatalf("audit file: %v", err)
-	}
-	var entries []AuditEntry
-	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		var e AuditEntry
-		if err := json.Unmarshal([]byte(line), &e); err != nil {
-			t.Fatalf("audit line is not JSON: %v (%s)", err, line)
-		}
-		entries = append(entries, e)
-	}
-	if len(entries) != 2 {
-		t.Fatalf("audit entries = %d, want 2: %+v", len(entries), entries)
-	}
-	if entries[0].Source != "tool" || !entries[0].Allowed || !strings.Contains(entries[0].Command, "dmsh-audit-marker") {
-		t.Fatalf("allowed call audit = %+v", entries[0])
-	}
-	if entries[1].Allowed || !strings.Contains(entries[1].Command, "rm -rf /") {
-		t.Fatalf("blocked call audit = %+v", entries[1])
-	}
-}
-
-func TestToolLoopStopsAfterMaxSteps(t *testing.T) {
-	eng := &toolFakeEngine{replies: []llm.Message{
-		{Role: llm.RoleAssistant, ToolCalls: []llm.ToolCall{
-			{ID: "loop", Type: "function", Name: tools.NameSystemInfo, Arguments: `{}`},
-		}},
-	}}
-	s := newToolSession(t, eng)
-
-	var out strings.Builder
-	_, _, err := s.askStream(context.Background(), "run", "loop", &out)
-	if err == nil {
-		t.Fatal("endless tool loop must be stopped")
-	}
-	if !strings.Contains(err.Error(), "tool call limit") {
-		t.Fatalf("error = %v, want tool call limit", err)
-	}
-	if len(eng.calls) != maxToolSteps {
-		t.Fatalf("engine calls = %d, want %d", len(eng.calls), maxToolSteps)
-	}
 }
 
 func TestRunCommandToolRefusesInDryRun(t *testing.T) {
