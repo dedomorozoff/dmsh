@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -24,24 +25,101 @@ func boundCommand(cmd *exec.Cmd) {
 	cmd.WaitDelay = waitDelay
 }
 
-// killTree завершает процесс и его потомков, начиная с листьев.
+// treeKillDeadline — сколько ждём фактической смерти дерева. TerminateProcess
+// только помечает процесс завершённым: на загруженной машине потомок ещё
+// сотни миллисекунд отвечает на OpenProcess, и «дерево убито» было бы
+// неправдой — вызывающий код сразу закрывает пайпы и ждёт Wait.
+const treeKillDeadline = 2 * time.Second
+
+// killTree завершает процесс и его потомков, начиная с листьев, и возвращается,
+// когда дерево действительно мертво (или истёк срок): TerminateProcess только
+// помечает процесс, а вызывающий код сразу закрывает пайпы и ждёт Wait.
+// Процессы, появившиеся после снимка, уже не важны — как и раньше.
 func killTree(pid uint32) error {
-	children := childProcesses()
+	order := descendants(pid)
+	procs := make(map[uint32]windows.Filetime, len(order))
+	for _, p := range order {
+		procs[p] = processStart(p)
+	}
 	var rootErr error
-	var walk func(uint32)
-	walk = func(p uint32) {
-		for _, child := range children[p] {
-			walk(child)
-		}
+	for _, p := range order {
 		if err := terminateProcess(p); p == pid {
 			rootErr = err
 		}
 	}
-	walk(pid)
+	for deadline := time.Now().Add(treeKillDeadline); anyAlive(procs) && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
 	if errors.Is(rootErr, windows.ERROR_INVALID_PARAMETER) {
 		return os.ErrProcessDone
 	}
 	return rootErr
+}
+
+// descendants возвращает pid со всеми потомками, листья первыми.
+func descendants(pid uint32) []uint32 {
+	children := childProcesses()
+	order := make([]uint32, 0, 8)
+	seen := make(map[uint32]bool, 8)
+	var walk func(uint32)
+	walk = func(p uint32) {
+		if seen[p] {
+			return
+		}
+		seen[p] = true
+		for _, child := range children[p] {
+			walk(child)
+		}
+		order = append(order, p)
+	}
+	walk(pid)
+	return order
+}
+
+// anyAlive сообщает, что кто-то из процессов ещё не завершился.
+func anyAlive(procs map[uint32]windows.Filetime) bool {
+	for pid, start := range procs {
+		if sameProcess(pid, start) {
+			return true
+		}
+	}
+	return false
+}
+
+// sameProcess сообщает, что pid всё ещё принадлежит тому же процессу и тот жив.
+// Переиспользованный pid — уже другой процесс: он не считается ни живым
+// потомком, ни поводом его завершать.
+func sameProcess(pid uint32, start windows.Filetime) bool {
+	h, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(h)
+	if start != (windows.Filetime{}) {
+		if got := startTime(h); got != (windows.Filetime{}) && got != start {
+			return false
+		}
+	}
+	event, err := windows.WaitForSingleObject(h, 0)
+	return err == nil && event == uint32(windows.WAIT_TIMEOUT)
+}
+
+// processStart читает время создания процесса; ноль означает «не прочитать».
+func processStart(pid uint32) windows.Filetime {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return windows.Filetime{}
+	}
+	defer windows.CloseHandle(h)
+	return startTime(h)
+}
+
+func startTime(h windows.Handle) windows.Filetime {
+	var start windows.Filetime
+	if err := windows.GetProcessTimes(h, &start, new(windows.Filetime), new(windows.Filetime), new(windows.Filetime)); err != nil {
+		return windows.Filetime{}
+	}
+	return start
 }
 
 // childProcesses собирает карту «родитель → дети» одним снимком; процессы,
