@@ -215,7 +215,9 @@ func TestShowModelRemoteProvider(t *testing.T) {
 	var out strings.Builder
 	showModel(&out, s)
 	text := out.String()
-	for _, want := range []string{"pollinations", "mistral", llm.DefaultPollinationsBaseURL, "no api key"} {
+	// Без ключа запросы идут анонимно, и показанный адрес — тот, куда они
+	// действительно уйдут.
+	for _, want := range []string{"pollinations", "mistral", llm.AnonymousPollinationsBaseURL, "no api key"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("showModel output should mention %q:\n%s", want, text)
 		}

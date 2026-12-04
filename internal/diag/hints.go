@@ -7,7 +7,7 @@ const (
 	HintUsage             = "run with --help for usage"
 	HintConfig            = "check configuration with `dmsh config show` or `dmsh doctor`"
 	HintProxy             = "proxy is unavailable or misconfigured: check proxy settings with `dmsh config show` or `dmsh doctor`"
-	HintAPIKeyRequired    = "set POLLINATIONS_API_KEY (get one at https://enter.pollinations.ai/keys) or configure remote_api_key; run `dmsh doctor`"
+	HintAPIKeyRequired    = "no API key: set POLLINATIONS_API_KEY (get one at https://enter.pollinations.ai/keys) or remote_api_key, or Ctrl+P → setup → api key; run `dmsh doctor`"
 	HintOllamaNotRunning  = "Ollama is not responding: start it with `ollama serve` (default http://127.0.0.1:11434); run `dmsh doctor`"
 	HintOllamaModel       = "pull the model first with `ollama pull <model>`"
 	HintNoNetwork         = "no network connection or remote endpoint unreachable: check network/proxy/provider settings; run `dmsh doctor`"

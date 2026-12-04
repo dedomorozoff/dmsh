@@ -57,8 +57,27 @@ func TestNewPollinationsDefaults(t *testing.T) {
 		t.Fatalf("NewPollinations(empty): %v", err)
 	}
 	d := def.(*openaiEngine)
-	if d.baseURL != DefaultPollinationsBaseURL || d.model != DefaultPollinationsModel {
-		t.Fatalf("defaults = %q/%q, want %q/%q", d.baseURL, d.model, DefaultPollinationsBaseURL, DefaultPollinationsModel)
+	// Без ключа дефолт — анонимный endpoint: он отвечает без ключа.
+	if d.baseURL != AnonymousPollinationsBaseURL || d.model != DefaultPollinationsModel {
+		t.Fatalf("defaults = %q/%q, want %q/%q", d.baseURL, d.model, AnonymousPollinationsBaseURL, DefaultPollinationsModel)
+	}
+
+	// С ключом выбирается документированный endpoint с полным каталогом.
+	keyed, err := NewPollinations(Params{APIKey: "sk-test"})
+	if err != nil {
+		t.Fatalf("NewPollinations(key): %v", err)
+	}
+	if k := keyed.(*openaiEngine); k.baseURL != DefaultPollinationsBaseURL {
+		t.Fatalf("baseURL with a key = %q, want %q", k.baseURL, DefaultPollinationsBaseURL)
+	}
+
+	// Явно заданный адрес важнее любого выбора.
+	explicit, err := NewPollinations(Params{RemoteBaseURL: "https://example.com/v1"})
+	if err != nil {
+		t.Fatalf("NewPollinations(base): %v", err)
+	}
+	if e := explicit.(*openaiEngine); e.baseURL != "https://example.com/v1" {
+		t.Fatalf("explicit baseURL = %q", e.baseURL)
 	}
 }
 

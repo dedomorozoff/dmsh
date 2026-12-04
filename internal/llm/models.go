@@ -105,13 +105,53 @@ func ListRemoteModels(p Params) ([]RemoteModel, error) {
 // remoteBase возвращает адрес провайдера с учётом его собственного дефолта:
 // список моделей у Ollama и у Pollinations живёт по разным адресам.
 func remoteBase(p Params) string {
-	if base := strings.TrimSpace(p.RemoteBaseURL); base != "" {
-		return strings.TrimRight(base, "/")
-	}
 	if p.Provider == ProviderOllama {
+		if base := strings.TrimSpace(p.RemoteBaseURL); base != "" {
+			return strings.TrimRight(base, "/")
+		}
 		return DefaultOllamaBaseURL
 	}
-	return DefaultPollinationsBaseURL
+	return PollinationsBase(p)
+}
+
+// OllamaProbeTimeout — сколько ждём локальный сервер при выборе провайдера:
+// он либо рядом и отвечает сразу, либо его нет.
+const OllamaProbeTimeout = 700 * time.Millisecond
+
+// OllamaAvailable сообщает, что на адресе отвечает Ollama хотя бы с одной
+// моделью: сервер без моделей ответить не может, и выбирать его незачем.
+// Запрос идёт мимо прокси: локальный сервер не должен зависеть от того, что
+// настроено для внешней сети.
+func OllamaAvailable(base string, timeout time.Duration) bool {
+	if timeout <= 0 {
+		timeout = OllamaProbeTimeout
+	}
+	client := &http.Client{
+		Timeout:   timeout,
+		Transport: &http.Transport{Proxy: nil},
+	}
+	resp, err := client.Get(routeURL(base, "/models"))
+	if err != nil {
+		return false
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return false
+	}
+	var parsed struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&parsed); err != nil {
+		return false
+	}
+	for _, it := range parsed.Data {
+		if strings.TrimSpace(it.ID) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // remoteProviderName — имя провайдера для текста ошибок.

@@ -244,6 +244,11 @@ func newToolRegistry(shell string) *tools.Registry {
 // не нужны. Флаг --provider может переключить провайдера поверх модели,
 // взятой из конфига, поэтому дефолт выбирается здесь, а не в Load.
 func normalizeForProvider(cfg config.Config, provider config.Provider) (config.Config, error) {
+	// Смена провайдера не должна тащить его дефолтную модель: --provider
+	// переключает способ подключения, а не модель на новом сервере.
+	if from := cfg.Provider; from.Valid() && from != provider {
+		cfg.RemoteModel = dropForeignDefault(cfg.RemoteModel, from)
+	}
 	cfg.Provider = provider
 	if !provider.Remote() {
 		path, err := resolveModelPath(cfg)

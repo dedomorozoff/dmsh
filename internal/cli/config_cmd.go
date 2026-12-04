@@ -57,7 +57,7 @@ func newConfigCmd() *cobra.Command {
 			if cfg.NoProxy != "" {
 				fmt.Fprintf(out, "  %-20s %v\n", "no_proxy:", cfg.NoProxy)
 			}
-			if eff, err := cfg.Proxy().Effective(remoteEndpoint(cfg.Provider, cfg.RemoteBaseURL)); err == nil {
+			if eff, err := cfg.Proxy().Effective(remoteEndpoint(cfg.Provider, cfg.RemoteBaseURL, cfg.APIKey())); err == nil {
 				fmt.Fprintf(out, "  %-20s %s\n", "proxy in effect:", proxyRouteLabel(eff))
 			}
 			fmt.Fprintf(out, "  %-20s %v\n", "model_path:", cfg.ModelPath)
@@ -116,6 +116,12 @@ func newConfigCmd() *cobra.Command {
 				p := config.Provider(strings.ToLower(val))
 				if !p.Valid() {
 					return fmt.Errorf("invalid provider %q, allowed: local, pollinations, ollama, auto", val)
+				}
+				// Дефолт старого провайдера — не выбор модели: после переключения
+				// он ушёл бы новому серверу (qwen2.5-coder в Pollinations — 404).
+				// Пустое поле Validate заполнит дефолтом нового.
+				if strings.TrimSpace(cfg.RemoteModel) == config.DefaultModelFor(cfg.Provider) {
+					cfg.RemoteModel = ""
 				}
 				cfg.Provider = p
 			case "remotemodel":

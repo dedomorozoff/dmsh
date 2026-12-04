@@ -18,6 +18,7 @@ const (
 	clickOpenModeMenu                   // режим в статусной строке → список режимов
 	clickOpenModelMenu                  // модель в статусной строке → меню моделей
 	clickOpenSettings                   // proxy в статусной строке → настройки сети
+	clickOpenSetup                      // key в статусной строке → выбор провайдера
 	clickShowHelp                       // подсказка help
 	clickOpenPalette                    // подсказка palette
 	clickCycleMode                      // подсказка mode Shift+Tab
@@ -305,6 +306,8 @@ func (m tuiModel) runClick(act clickAction, arg int) (tea.Model, tea.Cmd) {
 		return mm, cmd
 	case clickOpenSettings:
 		return m.openSettings(), nil
+	case clickOpenSetup:
+		return m.openSetup(), nil
 	case clickShowHelp:
 		m.showHelp()
 		return m, nil

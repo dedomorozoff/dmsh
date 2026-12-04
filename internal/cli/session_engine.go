@@ -169,6 +169,29 @@ func toLLMProvider(p config.Provider) llm.Provider {
 	}
 }
 
+// ollamaReachable — «рядом есть запущенный Ollama с моделью». Переменная, а
+// не прямой вызов: тесты не должны зависеть от того, что установлено на
+// машине, где они идут.
+var ollamaReachable = func() bool {
+	return llm.OllamaAvailable(llm.DefaultOllamaBaseURL, llm.OllamaProbeTimeout)
+}
+
+// pollinationsKeyNotice — что сказать про ключ до первого запроса. С ключом
+// замечаний нет, на анонимном endpoint тоже; без ключа на своём адресе
+// запрос упадёт с 401, и узнать об этом дешевле заранее.
+func pollinationsKeyNotice(cfg config.Config) string {
+	if cfg.APIKey() != "" {
+		return ""
+	}
+	if base := strings.TrimSpace(cfg.RemoteBaseURL); base != "" && base != llm.AnonymousPollinationsBaseURL {
+		return "no " + config.APIKeyEnv + " set — " +
+			remoteEndpoint(config.ProviderPollinations, cfg.RemoteBaseURL, "") +
+			" rejects generation without a key (401): https://enter.pollinations.ai/keys"
+	}
+	return "no " + config.APIKeyEnv + " set — using the anonymous endpoint " + llm.AnonymousPollinationsBaseURL +
+		" (limited catalog; a key at https://enter.pollinations.ai/keys opens the rest)"
+}
+
 // resolveProvider выбирает провайдера инференса. Для ProviderAuto локальный
 // GGUF используется только если файл действительно найден, иначе
 // включается Pollinations и возвращается notice для показа пользователю.
@@ -177,22 +200,18 @@ func toLLMProvider(p config.Provider) llm.Provider {
 func resolveProvider(cfg config.Config) (config.Provider, string, error) {
 	switch cfg.Provider {
 	case config.ProviderPollinations:
-		notice := ""
-		if cfg.APIKey() == "" {
-			notice = "no " + config.APIKeyEnv + " set — Pollinations needs a key for generation " +
-				"(https://enter.pollinations.ai/keys)"
-		}
-		return config.ProviderPollinations, notice, nil
+		return config.ProviderPollinations, pollinationsKeyNotice(cfg), nil
 	case config.ProviderOllama:
 		// Сервер может быть не запущен: проверять его здесь нечем, зато
 		// можно один раз сказать, что он должен быть запущен.
 		return config.ProviderOllama,
-			"using a local Ollama server at " + remoteEndpoint(config.ProviderOllama, cfg.RemoteBaseURL) +
+			"using a local Ollama server at " + remoteEndpoint(config.ProviderOllama, cfg.RemoteBaseURL, "") +
 				" (start it with `ollama serve`)", nil
 	case config.ProviderLocal:
 		if _, err := resolveModelPath(cfg); err != nil {
 			return "", "", fmt.Errorf("provider=local, but no GGUF model found: %w\n"+
 				"  download one:   dmsh model download\n"+
+				"  or in the app:  Ctrl+P → setup → local gguf → Enter\n"+
 				"  or go remote:   dmsh config set provider auto", err)
 		}
 		return config.ProviderLocal, "", nil
@@ -200,8 +219,17 @@ func resolveProvider(cfg config.Config) (config.Provider, string, error) {
 		if _, err := resolveModelPath(cfg); err == nil {
 			return config.ProviderLocal, "", nil
 		}
-		return config.ProviderPollinations,
-			"no local GGUF model found — using Pollinations (provider=auto)", nil
+		// Локальный сервер дешевле сети и не требует ключа: если он уже
+		// поднят с моделью, удалённый провайдер не нужен.
+		if ollamaReachable() {
+			return config.ProviderOllama,
+				"no local GGUF model found — using the running Ollama server at " + llm.DefaultOllamaBaseURL, nil
+		}
+		notice := "no local GGUF and no Ollama server — using Pollinations"
+		if cfg.APIKey() == "" {
+			notice += " anonymously (no key; set " + config.APIKeyEnv + " for the full catalog)"
+		}
+		return config.ProviderPollinations, notice, nil
 	default:
 		return "", "", fmt.Errorf("unknown provider %q", cfg.Provider)
 	}

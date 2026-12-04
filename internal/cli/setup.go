@@ -7,6 +7,7 @@ import (
 
 	"charm.land/bubbletea/v2"
 	"github.com/dedomorozoff/dmsh/internal/config"
+	"github.com/dedomorozoff/dmsh/internal/llm"
 )
 
 // Экран setup отвечает на вопрос «как dmsh вообще говорит с моделью»:
@@ -30,7 +31,7 @@ const (
 
 const setupTitle = "setup"
 
-const setupFooter = "↑/↓ select · ←/→ provider · Enter edit/apply · Esc close (unsaved changes are dropped)"
+const setupFooter = "↑/↓ select · ←/→ provider · Enter pick/apply · Ctrl+E type · Esc close (drops changes)"
 
 // setupLabels — подписи строк. Ширина колонки задана здесь, поэтому длинные
 // значения просто обрезаются по ширине окна, а не ломают рамку.
@@ -60,6 +61,7 @@ func (m tuiModel) openSetup() tuiModel {
 	m.supEditing = false
 	m.supStatus = ""
 	m.supStatusErr = false
+	m.supStatusWarn = false
 	m.supProvider = configuredProvider(m.rf.cfg.Provider, m.s)
 	m.supRemote = m.s.cfg.RemoteModel
 	m.supLocal = firstNonEmpty(m.s.cfg.ModelPath, m.rf.cfg.ModelPath)
@@ -99,17 +101,41 @@ func (m tuiModel) setupValue(row int) string {
 	case supRowProvider:
 		return string(m.supProvider)
 	case supRowRemote:
+		if m.supProvider == config.ProviderLocal {
+			return "not used with a local GGUF"
+		}
 		return orPlaceholder(m.supRemote, config.DefaultModelFor(m.supProvider))
 	case supRowLocal:
-		return orPlaceholder(shortModelName(m.supLocal), "not set — the first GGUF found")
+		if m.supProvider != config.ProviderLocal && m.supProvider != config.ProviderAuto {
+			return "not used with provider " + string(m.supProvider)
+		}
+		if strings.TrimSpace(m.supLocal) == "" {
+			return "not set — Enter picks or downloads one"
+		}
+		return shortModelName(m.supLocal)
 	case supRowEndpoint:
-		return remoteEndpoint(m.supProvider, m.supEndpoint)
+		if m.supProvider == config.ProviderLocal {
+			return "not used with a local GGUF"
+		}
+		return remoteEndpoint(m.supProvider, m.supEndpoint, m.setupKeyValue())
 	case supRowAPIKey:
+		// Ключ нужен только удалённой генерации: строка «not set — Enter…» у
+		// Ollama и локального GGUF выглядела бы обязательной настройкой.
+		switch m.supProvider {
+		case config.ProviderOllama:
+			return "not needed (local server)"
+		case config.ProviderLocal:
+			return "not needed (local GGUF)"
+		}
 		switch {
 		case m.supKey != "":
 			return strings.Repeat("*", 8)
 		case m.s != nil && m.s.cfg.APIKeySource() == "env":
 			return "from " + config.APIKeyEnv
+		case m.supProvider == config.ProviderPollinations && m.anonymousEndpoint():
+			// Без ключа Pollinations работает, но на анонимной очереди: это
+			// не ошибка, а выбор, и строка должна говорить об этом прямо.
+			return "not set — anonymous endpoint, Enter to add a key"
 		default:
 			return "not set — Enter to enter a key"
 		}
@@ -122,14 +148,47 @@ func (m tuiModel) setupValue(row int) string {
 	}
 }
 
+// setupRowApplies сообщает, влияет ли строка на выбранного провайдера. Строку,
+// которая ни на что не влияет, редактировать нельзя: записанное в неё значение
+// выглядело бы настройкой, которой нет.
+func (m tuiModel) setupRowApplies(row int) bool {
+	switch row {
+	case supRowRemote, supRowEndpoint:
+		return m.supProvider != config.ProviderLocal
+	case supRowLocal:
+		// auto тоже пользуется локальным GGUF — если он найден.
+		return m.supProvider == config.ProviderLocal || m.supProvider == config.ProviderAuto
+	case supRowAPIKey:
+		return m.supProvider == config.ProviderAuto || needsAPIKey(m.supProvider)
+	}
+	return true
+}
+
+// selectProvider меняет выбранного провайдера и не тащит за ним чужой дефолт
+// модели: qwen2.5-coder, оставшийся от Ollama, Pollinations отвергает.
+func (m tuiModel) selectProvider(p config.Provider) tuiModel {
+	if p == m.supProvider {
+		return m
+	}
+	m.supRemote = dropForeignDefault(m.supRemote, m.supProvider)
+	m.supProvider = p
+	m.supStatus = ""
+	m.supStatusErr = false
+	m.supStatusWarn = false
+	return m
+}
+
 // setupRouteLine объясняет, что произойдёт с ближайшим запросом: «auto»
 // звучит как «что-то», а на деле это конкретный выбор с конкретным адресом.
 func (m tuiModel) setupRouteLine() string {
 	switch m.supProvider {
 	case config.ProviderLocal:
+		if strings.TrimSpace(m.supLocal) == "" {
+			return "next request: local GGUF — nothing picked yet"
+		}
 		return "next request: local GGUF " + shortModelName(m.supLocal)
 	case config.ProviderOllama:
-		return "next request: " + m.remoteModel() + " via " + remoteEndpoint(m.supProvider, m.supEndpoint) +
+		return "next request: " + m.remoteModel() + " via " + remoteEndpoint(m.supProvider, m.supEndpoint, m.setupKeyValue()) +
 			" (no api key)"
 	default:
 		key := "no api key"
@@ -139,10 +198,55 @@ func (m tuiModel) setupRouteLine() string {
 			key = "api key from " + config.APIKeyEnv
 		}
 		if m.supProvider == config.ProviderPollinations {
-			return "next request: " + m.remoteModel() + " via " + remoteEndpoint(m.supProvider, m.supEndpoint) + " (" + key + ")"
+			return "next request: " + m.remoteModel() + " via " + remoteEndpoint(m.supProvider, m.supEndpoint, m.setupKeyValue()) + " (" + key + ")"
 		}
-		return "next request: local GGUF if found, otherwise " + m.remoteModel()
+		return "next request: local GGUF if found, otherwise Ollama, otherwise " + m.remoteModel()
 	}
+}
+
+// setupKeyValue — ключ, с которым уйдёт запрос из этого окна: введённый здесь
+// важнее сохранённого, потому что ещё не записан, а переменная окружения
+// важнее пустого места в конфиге.
+func (m tuiModel) setupKeyValue() string {
+	if m.supKey != "" {
+		return m.supKey
+	}
+	if m.s != nil {
+		return m.s.cfg.APIKey()
+	}
+	return m.rf.cfg.APIKey()
+}
+
+// anonymousEndpoint — следующий запрос уйдёт на анонимный Pollinations: адрес
+// не задан или задан ровно им. Там ключ не нужен, и предупреждать о нём
+// нельзя — иначе рабочая настройка выглядит сломанной.
+func (m tuiModel) anonymousEndpoint() bool {
+	base := strings.TrimSpace(m.supEndpoint)
+	return base == "" || base == llm.AnonymousPollinationsBaseURL
+}
+
+// setupKeyWarning — отдельная строка под маршрутом: адрес, которому ключ
+// нужен, без него не ответит, и это важнее, чем название модели. В строку
+// маршрута предупреждение не влезает — она и так упирается в ширину окна и
+// обрезалась бы вместе с текстом.
+func (m tuiModel) setupKeyWarning() string {
+	if m.supKey != "" || (m.s != nil && m.s.cfg.APIKeySource() == "env") {
+		return ""
+	}
+	switch m.supProvider {
+	case config.ProviderPollinations:
+		// Без ключа генерация работает на анонимном endpoint: 401 будет
+		// только если адрес прописан руками на хост, который ключ требует.
+		if m.anonymousEndpoint() {
+			return ""
+		}
+		return "no api key: this endpoint rejects generation without one (401) — Enter on the api key row"
+	case config.ProviderAuto:
+		// auto уходит на Pollinations только без локального GGUF и без
+		// Ollama, и тогда работает анонимно — предупреждать не о чем.
+		return ""
+	}
+	return ""
 }
 
 // remoteModel — модель, которая уйдёт в запрос: пустое поле означает дефолт
@@ -166,16 +270,22 @@ func (m tuiModel) setupRow(row int) string {
 // setupRows собирает содержимое окна: строки, маршрут запроса и подвал.
 // Последней строкой идёт либо подвал, либо поле ввода.
 func (m tuiModel) setupRows() []string {
-	rows := make([]string, 0, supRowCount+2)
+	rows := make([]string, 0, supRowCount+3)
 	for i := 0; i < supRowCount; i++ {
 		rows = append(rows, m.setupRow(i))
 	}
 	rows = append(rows, fitWidth(fmt.Sprintf("%s%s%s", colorGray, m.setupRouteLine(), colorReset), m.width))
+	if warn := m.setupKeyWarning(); warn != "" {
+		rows = append(rows, fitWidth(fmt.Sprintf("%s%s%s", colorYellow, warn, colorReset), m.width))
+	}
 	switch {
 	case m.supStatus != "":
 		style := colorGreen
-		if m.supStatusErr {
+		switch {
+		case m.supStatusErr:
 			style = colorRed
+		case m.supStatusWarn:
+			style = colorYellow
 		}
 		rows = append(rows, fitWidth(fmt.Sprintf("%s%s%s", style, m.supStatus, colorReset), m.width))
 	case m.supEditing:
@@ -229,13 +339,37 @@ func (m tuiModel) handleSetupKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.supIdx = (m.supIdx + 1) % supRowCount
 		return m, nil
 	case msg.Code == tea.KeyLeft || hotkey(msg) == "ctrl+b":
-		m.supProvider = nextProvider(m.supProvider, -1)
+		m = m.selectProvider(nextProvider(m.supProvider, -1))
 		return m, nil
 	case msg.Code == tea.KeyRight || hotkey(msg) == "ctrl+f":
-		m.supProvider = nextProvider(m.supProvider, 1)
+		m = m.selectProvider(nextProvider(m.supProvider, 1))
+		return m, nil
+	case hotkey(msg) == "ctrl+e":
+		// Своё имя модели или путь, которого нет в списке, вводятся вручную:
+		// Enter на строке открывает список, потому что выбирать приходится
+		// чаще, чем печатать с нуля.
+		switch m.supIdx {
+		case supRowRemote, supRowLocal, supRowEndpoint, supRowAPIKey:
+			if !m.setupRowApplies(m.supIdx) {
+				m.supStatus = setupLabels[m.supIdx] + " does not apply to provider " + string(m.supProvider)
+				m.supStatusErr = false
+				m.supStatusWarn = true
+				return m, nil
+			}
+			return m.startSetupEdit(), nil
+		}
 		return m, nil
 	}
 	return m, nil
+}
+
+// startSetupEdit переводит строку в режим ввода с её настоящим значением:
+// подпись вида «not set — Enter…» редактировать бессмысленно.
+func (m tuiModel) startSetupEdit() tea.Model {
+	m.supEditing = true
+	m.input = m.setupEditValue(m.supIdx)
+	m.cursorPos = runeSliceLen(m.input)
+	return m
 }
 
 // handleSetupEdit правит значение выбранной строки. Esc отменяет правку, а
@@ -298,7 +432,7 @@ func (m *tuiModel) commitSetupEdit() {
 	m.input = ""
 	m.cursorPos = 0
 	if m.supIdx == supRowEndpoint {
-		if err := config.ValidateRemoteBaseURL(remoteEndpoint(m.supProvider, value)); err != nil {
+		if err := config.ValidateRemoteBaseURL(remoteEndpoint(m.supProvider, value, m.setupKeyValue())); err != nil {
 			m.supStatus = err.Error()
 			m.supStatusErr = true
 			return
@@ -329,15 +463,21 @@ func (m tuiModel) setupEditValue(row int) string {
 func (m tuiModel) setupEnter() (tea.Model, tea.Cmd) {
 	switch m.supIdx {
 	case supRowProvider:
-		m.supProvider = nextProvider(m.supProvider, 1)
+		m = m.selectProvider(nextProvider(m.supProvider, 1))
 		return m, nil
 	case supRowRemote, supRowLocal, supRowEndpoint, supRowAPIKey:
-		m.supEditing = true
-		// В поле ввода идёт настоящее значение, а не подпись вида
-		// «not set — Enter…»: редактировать подпись бессмысленно.
-		m.input = m.setupEditValue(m.supIdx)
-		m.cursorPos = runeSliceLen(m.input)
-		return m, nil
+		if !m.setupRowApplies(m.supIdx) {
+			m.supStatus = setupLabels[m.supIdx] + " does not apply to provider " + string(m.supProvider)
+			m.supStatusErr = false
+			m.supStatusWarn = true
+			return m, nil
+		}
+		// Модель выбирается из списка, а не набирается по памяти: у Ollama
+		// это его каталог, у локального GGUF — файлы в папке моделей.
+		if m.supIdx == supRowRemote || m.supIdx == supRowLocal {
+			return m.openSetupPicker(m.supIdx)
+		}
+		return m.startSetupEdit(), nil
 	case supRowApply:
 		return m.applySetup()
 	case supRowReload:
@@ -347,6 +487,16 @@ func (m tuiModel) setupEnter() (tea.Model, tea.Cmd) {
 	default:
 		return m, nil
 	}
+}
+
+// dropForeignDefault сбрасывает модель, которая была дефолтом покидаемого
+// провайдера: пустое поле значит «дефолт выбранного», а чужое имя (например,
+// qwen2.5-coder в Pollinations) новый сервер отвергает.
+func dropForeignDefault(model string, left config.Provider) string {
+	if strings.TrimSpace(model) == config.DefaultModelFor(left) {
+		return ""
+	}
+	return model
 }
 
 // setupConfig собирает конфиг сессии из отредактированных строк поверх того,
@@ -386,7 +536,11 @@ func (m tuiModel) applySetup() (tea.Model, tea.Cmd) {
 		m.supStatusErr = true
 		return m, nil
 	}
+	left := base.Provider
 	cfg := setupConfig(base, m)
+	if cfg.Provider != left {
+		cfg.RemoteModel = dropForeignDefault(cfg.RemoteModel, left)
+	}
 	if err := cfg.Validate(); err != nil {
 		m.supStatus = err.Error()
 		m.supStatusErr = true
@@ -409,6 +563,10 @@ func (m tuiModel) applySetup() (tea.Model, tea.Cmd) {
 		m.supStatus += " (" + notice + ")"
 	}
 	m.supStatusErr = false
+	// «connection: pollinations» без ключа — рабочая настройка: запросы идут на
+	// анонимный endpoint. Жёлтый цвет остаётся для адреса, который ключ
+	// действительно требует: там следующий запрос упадёт с 401.
+	m.supStatusWarn = keyRequired(cfg, provider)
 	return m, nil
 }
 
@@ -418,6 +576,8 @@ func (m tuiModel) closeSetup() tuiModel {
 	m.state = tuiIdle
 	m.supEditing = false
 	m.supStatus = ""
+	m.supStatusErr = false
+	m.supStatusWarn = false
 	m.input = ""
 	m.cursorPos = 0
 	if m.setupDirty() {
@@ -447,7 +607,7 @@ func showSetup(out io.Writer, s *session) {
 	} else {
 		fmt.Fprintf(out, "  %sRemote:%s    %s\n", bold, reset,
 			clean(firstNonEmpty(s.cfg.RemoteModel, config.DefaultModelFor(provider))))
-		fmt.Fprintf(out, "  %sEndpoint:%s  %s\n", bold, reset, clean(remoteEndpoint(provider, s.cfg.RemoteBaseURL)))
+		fmt.Fprintf(out, "  %sEndpoint:%s  %s\n", bold, reset, clean(remoteEndpoint(provider, s.cfg.RemoteBaseURL, s.cfg.APIKey())))
 	}
 	if provider == config.ProviderOllama {
 		fmt.Fprintf(out, "  %sAuth:%s      not needed (local server)\n", gray, reset)

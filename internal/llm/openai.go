@@ -17,9 +17,14 @@ import (
 
 // Значения по умолчанию для удалённых провайдеров.
 const (
-	// DefaultPollinationsBaseURL — OpenAI-совместимый endpoint Pollinations.
+	// DefaultPollinationsBaseURL — OpenAI-совместимый endpoint Pollinations
+	// с ключом: полный каталог и платные модели.
 	DefaultPollinationsBaseURL = "https://gen.pollinations.ai/v1"
-	DefaultPollinationsModel   = "openai"
+	// AnonymousPollinationsBaseURL — тот же протокол без ключа: анонимная
+	// очередь с урезанным каталогом. Пока провайдер держит её открытой, для
+	// первой попытки ключ не нужен вовсе.
+	AnonymousPollinationsBaseURL = "https://text.pollinations.ai/openai"
+	DefaultPollinationsModel     = "openai"
 	// DefaultRemoteTimeout — потолок одного запроса к удалённому API.
 	DefaultRemoteTimeout = 180 * time.Second
 	// maxRemoteErrorBody ограничивает тело ответа при ошибке, чтобы
@@ -44,10 +49,24 @@ type openaiEngine struct {
 }
 
 // NewPollinations создаёт удалённый движок. Соединение не проверяется до
-// первого запроса: сеть бывает включена позже, а провайдер должен ещё иметь
-// ключ (см. Params.APIKey).
+// первого запроса: сеть бывает включена позже. Ключ не обязателен: без него
+// запрос уходит на анонимный endpoint (см. PollinationsBase).
 func NewPollinations(p Params) (Engine, error) {
-	return newOpenAIEngine(remoteProviderPollinations, DefaultPollinationsBaseURL, DefaultPollinationsModel, p)
+	return newOpenAIEngine(remoteProviderPollinations, PollinationsBase(p), DefaultPollinationsModel, p)
+}
+
+// PollinationsBase выбирает адрес Pollinations: явно заданный важнее всего,
+// с ключом — документированный endpoint, без ключа — анонимный. Одна функция
+// для движка и для каталога, иначе список моделей пришёл бы с одного хоста,
+// а запросы ушли на другой.
+func PollinationsBase(p Params) string {
+	if base := strings.TrimSpace(p.RemoteBaseURL); base != "" {
+		return strings.TrimRight(base, "/")
+	}
+	if strings.TrimSpace(p.APIKey) != "" {
+		return DefaultPollinationsBaseURL
+	}
+	return AnonymousPollinationsBaseURL
 }
 
 func newOpenAIEngine(name, defaultBase, defaultModel string, p Params) (Engine, error) {

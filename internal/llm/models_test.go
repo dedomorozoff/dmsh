@@ -120,3 +120,39 @@ func TestListRemoteModelsUnreachableOllama(t *testing.T) {
 		t.Fatalf("error should suggest starting the server: %v", err)
 	}
 }
+
+// Проба Ollama решает, выбирать ли провайдера в auto: сервер считается готовым только с моделью.
+func TestOllamaAvailable(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		code int
+		want bool
+	}{
+		{name: "one model", body: `{"data":[{"id":"qwen3:8b"}]}`, code: http.StatusOK, want: true},
+		{name: "no models", body: `{"data":[]}`, code: http.StatusOK, want: false},
+		{name: "blank id", body: `{"data":[{"id":"  "}]}`, code: http.StatusOK, want: false},
+		{name: "server error", body: `{"data":[{"id":"qwen3:8b"}]}`, code: http.StatusInternalServerError, want: false},
+		{name: "not json", body: `<!doctype html>`, code: http.StatusOK, want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/v1/models" {
+					t.Errorf("path = %q, want /v1/models", r.URL.Path)
+				}
+				w.WriteHeader(tc.code)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+			if got := OllamaAvailable(srv.URL+"/v1", 0); got != tc.want {
+				t.Fatalf("OllamaAvailable = %v, want %v", got, tc.want)
+			}
+		})
+	}
+
+	// Закрытый порт — это «сервера нет», а не ошибка.
+	if OllamaAvailable("http://127.0.0.1:1/v1", 0) {
+		t.Fatal("an unreachable server must not be reported as available")
+	}
+}

@@ -112,6 +112,11 @@ type tuiModel struct {
 	modelDoneCh   chan modelDoneMsg
 	// modelFilter — подстрока поиска по списку моделей.
 	modelFilter string
+	// pickerSetup — меню открыто из окна setup: выбор возвращает туда же и
+	// ничего не пересобирает (движок меняет только apply). pickerLocal —
+	// список скачанных .gguf вместо каталога провайдера.
+	pickerSetup bool
+	pickerLocal bool
 
 	// settings screen (Ctrl+P → settings): правки прокси и endpoint'а.
 	// Применяются только по Enter на строке save.
@@ -144,6 +149,9 @@ type tuiModel struct {
 	supEditing   bool
 	supStatus    string
 	supStatusErr bool
+	// supStatusWarn — настройка применилась, но работать не будет (например,
+	// Pollinations без ключа): красный означал бы отказ, зелёный — успех.
+	supStatusWarn bool
 
 	// dirMenu — выбор папки (клик по папке в статусной строке). Список
 	// каталогов перечитывается при каждом переходе, поэтому держим его
@@ -285,6 +293,11 @@ func NewTuiModel(rf *rootFlags, s *session) tea.Model {
 	m := tuiModel{rf: rf, s: s, errW: io.Discard, modeLabel: string(rf.cfg.Mode), content: "", tabIdx: -1, bodyCache: &bodyWrapCache{width: -1}}
 	m.history = m.persistedHistory()
 	m.histIdx = len(m.history)
+	// Предупреждение о провайдере живёт в транскрипте: stderr до alt screen
+	// пользователь не увидит.
+	for _, line := range m.startupNotice() {
+		m.addLine(line)
+	}
 	return m
 }
 
@@ -482,9 +495,19 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.modelDoneCh = nil
 		if msg.err != nil {
 			if msg.err == context.Canceled {
-				m.addLine("(cancelled)")
+				// В списке из setup отмена — не событие транскрипта: окно
+				// открыто, и текст должен остаться в нём.
+				if m.state == tuiModelMenu {
+					m.modelStatus = colorGray + "(cancelled)" + colorReset
+				} else {
+					m.addLine("(cancelled)")
+				}
 			} else {
-				m.addLine(fmt.Sprintf("%s%s%s", colorRed, msg.err, colorReset))
+				if m.state == tuiModelMenu {
+					m.modelStatus = colorRed + msg.err.Error() + colorReset
+				} else {
+					m.addLine(fmt.Sprintf("%s%s%s", colorRed, msg.err, colorReset))
+				}
 			}
 			return m, nil
 		}
@@ -531,6 +554,17 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case msg.downloaded:
 			name := filepath.Base(msg.path)
+			// Из setup скачивание — это выбор строки, а не переключение
+			// движка: путь попадает в окно настройки, а движок пересобирает
+			// apply, как и после любого другого выбора там.
+			if m.pickerSetup && m.pickerLocal {
+				m.supLocal = msg.path
+				m = m.backToSetup()
+				m.supStatus = "downloaded " + name + " — apply switches to it"
+				m.supStatusErr = false
+				m.supStatusWarn = false
+				return m, nil
+			}
 			m.addLine(fmt.Sprintf("(downloaded %s)", name))
 			return m.startModelLoad(name)
 		default:

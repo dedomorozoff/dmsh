@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dedomorozoff/dmsh/internal/config"
+	"github.com/dedomorozoff/dmsh/internal/llm"
 	"github.com/dedomorozoff/dmsh/internal/model"
 	"github.com/dedomorozoff/dmsh/internal/redact"
 	"github.com/spf13/cobra"
@@ -160,19 +161,38 @@ func doctorProviderCheck(cfg config.Config) []doctorCheck {
 		Name:    "provider",
 		Status:  doctorOK,
 		Message: fmt.Sprintf("provider=%s, mode=%s, tools=%v", cfg.Provider, cfg.Mode, cfg.ToolsEnabled),
-		Detail:  fmt.Sprintf("remote_model=%s, base_url=%s", cfg.RemoteModel, remoteEndpoint(cfg.Provider, cfg.RemoteBaseURL)),
+		Detail:  fmt.Sprintf("remote_model=%s, base_url=%s", cfg.RemoteModel, remoteEndpoint(cfg.Provider, cfg.RemoteBaseURL, cfg.APIKey())),
 	})
 	switch cfg.Provider {
 	case config.ProviderPollinations, config.ProviderAuto:
 		if cfg.APIKey() == "" {
-			status := doctorWarn
-			msg := "POLLINATIONS_API_KEY is not set (required for Pollinations generation)"
-			if cfg.Provider == config.ProviderAuto {
-				msg = "POLLINATIONS_API_KEY is not set (auto may fall back to local model if available)"
+			// Без ключа Pollinations работает на анонимном endpoint: это не
+			// поломка. Предупреждать нужно только там, где адрес задан руками
+			// на хост, который ключ требует.
+			if keyRequired(cfg, cfg.Provider) {
+				out = append(out, doctorCheck{Name: "api key", Status: doctorWarn,
+					Message: "POLLINATIONS_API_KEY is not set and the configured endpoint requires one",
+					Detail:  "endpoint=" + remoteEndpoint(cfg.Provider, cfg.RemoteBaseURL, "") + ", anonymous=" + llm.AnonymousPollinationsBaseURL,
+					Hint:    "set POLLINATIONS_API_KEY or remote_api_key, or clear remote_base_url to use the anonymous endpoint"})
+			} else {
+				detail := "requests go to " + llm.AnonymousPollinationsBaseURL + " (limited catalog)"
+				if cfg.Provider == config.ProviderAuto {
+					detail = "auto uses a local GGUF or a running Ollama first; otherwise " + detail
+				}
+				out = append(out, doctorCheck{Name: "api key", Status: doctorOK,
+					Message: "no API key — anonymous Pollinations", Detail: detail,
+					Hint: "set POLLINATIONS_API_KEY for the full catalog"})
 			}
-			out = append(out, doctorCheck{Name: "api key", Status: status, Message: msg, Detail: "set POLLINATIONS_API_KEY or remote_api_key in config", Hint: "configure POLLINATIONS_API_KEY or remote_api_key"})
 		} else {
 			out = append(out, doctorCheck{Name: "api key", Status: doctorOK, Message: "API key configured", Detail: cfg.APIKeySource()})
+		}
+	case config.ProviderOllama:
+		if !llm.OllamaAvailable(llm.DefaultOllamaBaseURL, llm.OllamaProbeTimeout) {
+			out = append(out, doctorCheck{Name: "ollama", Status: doctorWarn, Message: "the local Ollama server does not answer",
+				Detail: llm.DefaultOllamaBaseURL, Hint: "start it with `ollama serve`"})
+		} else {
+			out = append(out, doctorCheck{Name: "ollama", Status: doctorOK, Message: "the local Ollama server answers",
+				Detail: llm.DefaultOllamaBaseURL})
 		}
 	case config.ProviderLocal:
 		if strings.TrimSpace(cfg.ModelPath) == "" {
@@ -212,6 +232,16 @@ func doctorModelCheck(cfg config.Config) doctorCheck {
 	}
 	if len(models) == 0 {
 		check := doctorCheck{Name: "model", Status: doctorWarn, Message: "no local GGUF models found", Detail: modelDir, Hint: "run `dmsh model download` or set a remote provider"}
+		// Сообщение не должно противоречить самому себе: у auto пустая
+		// папка моделей — обычное дело, пока Ollama или сеть отвечают.
+		switch cfg.Provider {
+		case config.ProviderAuto:
+			check.Message = "no local GGUF models found (auto uses Ollama or Pollinations instead)"
+			check.Hint = "run `dmsh model download` for offline work, or leave it to Ollama/Pollinations"
+		case config.ProviderOllama:
+			check.Message = "no local GGUF models found (provider=ollama does not need them)"
+			check.Hint = "pull models with `ollama pull <model>`"
+		}
 		if !dirWritable(modelDir) {
 			check.Status = doctorFail
 			check.Message = "models directory is not writable"
@@ -272,7 +302,7 @@ func doctorShellCheck(cfg config.Config) doctorCheck {
 
 func doctorProxyCheck(cfg config.Config) doctorCheck {
 	p := cfg.Proxy()
-	endpoint := remoteEndpoint(cfg.Provider, cfg.RemoteBaseURL)
+	endpoint := remoteEndpoint(cfg.Provider, cfg.RemoteBaseURL, cfg.APIKey())
 	via, err := p.Effective(endpoint)
 	if err != nil {
 		return doctorCheck{Name: "proxy", Status: doctorFail, Message: "proxy configuration is invalid", Detail: err.Error(), Hint: "check proxy settings with `dmsh config show` or /settings"}
@@ -282,7 +312,7 @@ func doctorProxyCheck(cfg config.Config) doctorCheck {
 
 func doctorNetworkCheck(ctx context.Context, cfg config.Config) []doctorCheck {
 	// Сеть — опциональная проверка: таймаут короткий, чтобы doctor не зависал.
-	endpoint := remoteEndpoint(cfg.Provider, cfg.RemoteBaseURL)
+	endpoint := remoteEndpoint(cfg.Provider, cfg.RemoteBaseURL, cfg.APIKey())
 	host := endpointHost(endpoint)
 	if host == "" {
 		return []doctorCheck{{Name: "network", Status: doctorWarn, Message: "cannot determine remote endpoint host", Detail: endpoint}}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/dedomorozoff/dmsh/internal/model"
@@ -11,6 +12,9 @@ import (
 
 func (m tuiModel) handleModelMenuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if hotkey(msg) == "ctrl+c" {
+		if m.pickerSetup && !m.modelBusy {
+			return m.closeModelMenu(), nil
+		}
 		if m.modelCancel != nil && m.modelBusy {
 			m.modelCancel()
 			m.modelStatus = "cancelling…"
@@ -22,6 +26,12 @@ func (m tuiModel) handleModelMenuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case msg.Code == tea.KeyEscape:
 		if m.modelBusy {
+			// Скачивание идёт в этом же окне: Esc его отменяет (и окно
+			// остаётся), иначе файл качался бы в фоне без прогресса.
+			if m.pickerSetup && m.modelCancel != nil {
+				m.modelCancel()
+				m.modelStatus = "cancelling…"
+			}
 			return m, m.menuCmd()
 		}
 		// Esc сначала снимает фильтр: закрывать окно, потеряв список,
@@ -86,6 +96,12 @@ func (m tuiModel) handleModelMenuKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *tuiModel) closeModelMenu() tuiModel {
+	// Из setup список — это выбор модели: Esc возвращает в окно настройки с
+	// прежними правками, а не выбрасывает в пустой промпт.
+	if m.pickerSetup {
+		*m = m.backToSetup()
+		return *m
+	}
 	m.state = tuiIdle
 	m.modelBusy = false
 	m.modelProgress = -1
@@ -102,6 +118,9 @@ func (m *tuiModel) closeModelMenu() tuiModel {
 // menuEnter выбирает пункт: у локальной модели это загрузка файла или
 // скачивание, у удалённой — переключение движка на другую модель.
 func (m tuiModel) menuEnter() (tea.Model, tea.Cmd) {
+	if m.pickerSetup {
+		return m.pickerEnter()
+	}
 	items := m.visibleModelItems()
 	if len(items) == 0 || m.modelBusy {
 		return m, nil
@@ -114,6 +133,43 @@ func (m tuiModel) menuEnter() (tea.Model, tea.Cmd) {
 		return m.startModelLoad(it.name)
 	}
 	return m.startModelDownload(it.name)
+}
+
+// pickerEnter выбирает модель для строки setup. Введённое имя, которого нет в
+// каталоге, принимается как есть: у своего OpenAI-совместимого сервера список
+// может быть любым. Локальный выбор так не работает — путь обязан указывать
+// на существующий .gguf, иначе в setup попала бы настройка, которой нет:
+// отсутствующий файл сначала скачивается.
+func (m tuiModel) pickerEnter() (tea.Model, tea.Cmd) {
+	if m.modelBusy {
+		return m, nil
+	}
+	typed := strings.TrimSpace(m.modelFilter)
+	items := m.visibleModelItems()
+	if typed != "" {
+		for _, it := range items {
+			if it.name == typed {
+				return m.pickerTake(it)
+			}
+		}
+	}
+	if len(items) == 0 {
+		if typed != "" && !m.pickerLocal {
+			return m.useSetupModel(typed), nil
+		}
+		return m, nil
+	}
+	return m.pickerTake(items[m.modelIdx])
+}
+
+// pickerTake — Enter на строке списка. Имя модели просто заполняет строку
+// setup; локальный файл, которого ещё нет на диске, сначала скачивается, и
+// только после этого строка получает путь.
+func (m tuiModel) pickerTake(it modelMenuItem) (tea.Model, tea.Cmd) {
+	if m.pickerLocal && !it.installed && it.info != nil {
+		return m.startModelDownload(it.name)
+	}
+	return m.useSetupModel(it.name), nil
 }
 
 // applyRemoteModel переключает удалённого провайдера на выбранную модель и
@@ -131,6 +187,12 @@ func (m tuiModel) applyRemoteModel(name string) tuiModel {
 	m.addLine(fmt.Sprintf("%s[dmsh]%s model: %s%s %s(session only — Ctrl+P → setup → apply to keep it)%s",
 		colorCyan, colorReset, name, colorReset, colorGray, colorReset))
 	return m
+}
+
+// downloadModel — сама загрузка файла. Переменная, а не прямой вызов: тест,
+// которому нужен сам факт скачивания, не должен тянуть гигабайты из сети.
+var downloadModel = func(ctx context.Context, info model.ModelInfo, progress func(int, int)) (string, error) {
+	return model.New("").DownloadCtx(ctx, info, progress)
 }
 
 func (m tuiModel) startModelDownload(name string) (tea.Model, tea.Cmd) {
@@ -154,10 +216,9 @@ func (m tuiModel) startModelDownload(name string) (tea.Model, tea.Cmd) {
 	m.modelCh = make(chan modelProgMsg, 1)
 	m.modelDoneCh = make(chan modelDoneMsg, 1)
 
-	d := model.New("")
 	cfg := *info
 	go func() {
-		path, err := d.DownloadCtx(ctx, cfg, func(dl, total int) {
+		path, err := downloadModel(ctx, cfg, func(dl, total int) {
 			pct := -1
 			if total > 0 {
 				pct = dl * 100 / total

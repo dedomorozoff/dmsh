@@ -102,6 +102,12 @@ Qwen3 1.7B, Qwen2.5 1.5B/0.5B, Llama 3.2 1B. The wizard shows the RAM
 each option needs next to its name; without an explicit choice dmsh
 falls back to the smallest model (Qwen2.5 0.5B).
 
+The same list is reachable without the CLI: `Ctrl+O` → local models, and
+`Ctrl+P` → setup → `local gguf` → `Enter`. With nothing downloaded yet that
+list is not empty — it shows the recommendations marked `not downloaded`, and
+`Enter` fetches one, so picking the `local` provider never dead-ends in an
+empty directory.
+
 Config and models live under:
 
 | OS | Path |
@@ -121,10 +127,10 @@ Inference source is chosen by the `provider` setting:
 
 | Provider | Behaviour |
 |----------|-----------|
-| `auto` (default) | local GGUF if one is found, otherwise Pollinations |
+| `auto` (default) | local GGUF if one is found, otherwise a running Ollama server, otherwise Pollinations |
 | `local` | local GGUF only; fails with a hint if none is present |
 | `ollama` | local [Ollama](https://ollama.ai) server over its OpenAI-compatible endpoint; no API key |
-| `pollinations` | Pollinations API; needs an API key, local models are ignored |
+| `pollinations` | Pollinations API; local models are ignored, an API key is optional (without one it answers anonymously from a smaller catalog) |
 
 ```bash
 dmsh config set provider ollama           # a local Ollama server
@@ -173,14 +179,18 @@ of several hundred entries without copying names by hand.
 
 ### Pollinations
 
-The default endpoint is `https://gen.pollinations.ai/v1`. Model IDs follow
-`publisher/model` (for example `openai/gpt-5.4-nano`); the model catalog is
-at <https://gen.pollinations.ai/models>.
+The endpoint follows the key. With one it is `https://gen.pollinations.ai/v1`:
+the full catalog, model IDs like `publisher/model` (for example
+`openai/gpt-5.4-nano`), list at <https://gen.pollinations.ai/models>. Without a
+key dmsh uses the anonymous endpoint `https://text.pollinations.ai/openai`,
+which answers without credentials from a smaller catalog (`openai-fast` and the
+aliases it serves); its `/models` route is used to list them. A base URL set by
+hand (`--remote-base-url`, `remote_base_url`) always wins over both.
 
-Generation requires an API key — take one at
-<https://enter.pollinations.ai/keys>. dmsh reads it from the
-`POLLINATIONS_API_KEY` environment variable first, and only then from
-`remote_api_key` in `config.json`, so the secret does not have to live on
+A key is therefore optional — take one at
+<https://enter.pollinations.ai/keys> when you want the full catalog. dmsh reads
+it from the `POLLINATIONS_API_KEY` environment variable first, and only then
+from `remote_api_key` in `config.json`, so the secret does not have to live on
 disk at all:
 
 ```bash
@@ -188,21 +198,36 @@ export POLLINATIONS_API_KEY=sk_...
 dmsh --provider pollinations "list big files"
 ```
 
-Without a key the request goes out anonymous and the API answers 401; dmsh
-turns that into a message naming the variable and the page where the key is
-issued. The key itself is never printed — only its source (`dmsh /model`,
-`Ctrl+P` → setup).
+A session that runs anonymously says so at startup, endpoint included. A
+session whose endpoint needs a key but has none — that is, a host set by hand —
+shows `key:none` in the status line next to `proxy:off`, and a click on it (or
+`Ctrl+P` → setup) opens the window where the key is entered; the first failed
+request repeats the variable name and the page where the key is issued. The key
+itself is never printed — only its source (`dmsh /model`, `Ctrl+P` → setup).
 
-With `provider=auto` the fallback happens once, at session start, and is
-reported in the output — a local model that fails to load is never silently
+With `provider=auto` the choice happens once, at session start, and is reported
+in the output: a local GGUF, otherwise an Ollama server that answers on
+`127.0.0.1:11434` with at least one model, otherwise Pollinations (anonymously
+when there is no key). A local model that fails to load is never silently
 replaced.
 
 `/model` (REPL) shows the active provider, model and endpoint. In the TUI,
 `Ctrl+P` → **setup** opens the same choice as a window: provider (`auto`,
 `local`, `ollama`, `pollinations`), remote model, local GGUF, endpoint and
-API key. `←/→` switches the provider, `Enter` edits a field, **apply**
+API key. `←/→` switches the provider, `Enter` on a model row opens that
+provider's own list — Ollama's installed models, the Pollinations catalog, or
+the local ones: the `.gguf` files in the models directory followed by the
+recommended models that are not downloaded yet, where `Enter` starts the
+download (progress in the same window, `Esc` cancels and keeps the list) and
+the finished file lands in the `local gguf` row — and `Ctrl+E` types a name or
+path by hand (a typed name the catalog lacks is accepted as is). **Apply**
 rebuilds the engine for this session and writes `config.json`; a failed
-switch keeps the engine that was already working. The status line shows
+switch keeps the engine that was already working. Rows that do not apply to
+the chosen provider say so and are not editable (`local gguf` with a remote
+provider, `api key` with Ollama), switching the provider drops the previous
+provider's default model instead of sending `qwen2.5-coder` to Pollinations,
+and an **apply** that points at an endpoint which needs a key without one is
+marked as a warning rather than a success. The status line shows
 `proxy:on` / `proxy:off`, so it is visible before the first connection error
 rather than after it.
 
@@ -417,7 +442,7 @@ command — the full text always goes to the audit log.
 | `/help` | full help |
 | `/model` | show the model currently in use |
 | `/models` | model menu: local .gguf files (install / switch) or, with a remote provider, its live catalog |
-| `/setup` | how dmsh connects to the LLM: provider (auto / local / pollinations), remote model, local GGUF, endpoint — pick one and it rebuilds the engine and writes `config.json` |
+| `/setup` | how dmsh connects to the LLM: provider (auto / local / ollama / pollinations), remote model, local GGUF, endpoint, api key — pick one and it rebuilds the engine and writes `config.json` |
 | `/settings`, `/proxy` | network settings window: proxy mode, protocol, host, port, login, password, bypass list, endpoint, connection test |
 | `/stats` | session statistics |
 | `/search [text]`, `/find` | search the output: matches are highlighted, `Enter` keeps them and `Esc` clears; `Ctrl+F` opens it too |
@@ -463,7 +488,7 @@ Plain words like `help`, `clear`, `pwd`, `history`, `exit`, `quit`,
 | `PgUp/PgDn` | scroll output |
 | mouse wheel | scroll output (the list in a modal window) |
 | click the right edge | the scrollbar: click the track to jump through the history |
-| click anything | the status line is a row of buttons — folder, `mode:`, `model:`, `proxy:`, and the `help` / `palette` / `mode` hints. In every window (palette, setup, settings, mode list, folder picker, model menu, todo, confirmation) a row does what `Enter` does on it. One rule for both: a click past a row does nothing, so a misclick never applies a setting |
+| click anything | the status line is a row of buttons — folder, `mode:`, `model:`, `proxy:`, `key:` (only while the configured endpoint needs a key and has none), and the `help` / `palette` / `mode` hints. In every window (palette, setup, settings, mode list, folder picker, model menu, todo, confirmation) a row does what `Enter` does on it. One rule for both: a click past a row does nothing, so a misclick never applies a setting |
 | `[ retry ]` `[ explain ]` `[ shell ]` | under the answer, after a command ran: rerun the last request, get an explanation in the input line, or open the shell |
 | any key (terminal mode) | goes to the shell; `Shift+Tab` returns to the prompt |
 

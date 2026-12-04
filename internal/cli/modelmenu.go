@@ -67,6 +67,8 @@ func waitForModel(ch <-chan modelProgMsg, done <-chan modelDoneMsg) tea.Cmd {
 // и вбивать имя руками — не способ.
 func (m tuiModel) openModelMenu() (tuiModel, tea.Cmd) {
 	m.state = tuiModelMenu
+	m.pickerSetup = false
+	m.pickerLocal = false
 	m.modelFilter = ""
 	m.modelIdx = 0
 	m.modelItems = nil
@@ -124,7 +126,173 @@ func (m tuiModel) localModelPath() string {
 // провайдера, а не локальные файлы. Правило то же, что в /model: auto с
 // локальной моделью — это локальные файлы.
 func (m tuiModel) remoteMenu() bool {
+	if m.pickerSetup {
+		return !m.pickerLocal
+	}
 	return showsRemoteProvider(m.provider(), m.localModelPath())
+}
+
+// pickerProvider — провайдер, чей каталог показывает setup. У auto удалённая
+// сторона — Pollinations, у неё и спрашиваем список.
+func (m tuiModel) pickerProvider() config.Provider {
+	if m.supProvider == config.ProviderAuto {
+		return config.ProviderPollinations
+	}
+	return m.supProvider
+}
+
+// openSetupPicker открывает список моделей для строки setup: у провайдера —
+// его каталог, у локального GGUF — скачанные файлы. Раньше Enter на этой
+// строке давал пустое поле, и имя модели приходилось знать наизусть.
+func (m tuiModel) openSetupPicker(row int) (tuiModel, tea.Cmd) {
+	m.pickerSetup = true
+	m.pickerLocal = row == supRowLocal
+	m.state = tuiModelMenu
+	m.modelFilter = ""
+	m.modelIdx = 0
+	m.modelItems = nil
+	m.modelStatus = ""
+	m.modelProgress = -1
+	m.modelBusy = false
+	if m.modelCancel != nil {
+		m.modelCancel()
+		m.modelCancel = nil
+	}
+
+	if m.pickerLocal {
+		m.modelItems = m.localPickerItems()
+		for i, it := range m.modelItems {
+			if it.isCurrent {
+				m.modelIdx = i
+			}
+		}
+		if len(m.modelItems) == 0 {
+			m.modelStatus = colorGray + "no .gguf in the models directory and no recommendations to download — Esc goes back" + colorReset
+		} else if !m.anyLocalInstalled() {
+			// Пустая папка моделей — не тупик: ниже лежит список того, что
+			// можно скачать, и Enter на строке запускает загрузку.
+			m.modelStatus = colorGray + "no .gguf downloaded yet — Enter downloads the highlighted model" + colorReset
+		}
+		return m, nil
+	}
+
+	cfg := m.pickerConfig()
+	provider := cfg.Provider
+	m.modelBusy = true
+	m.modelStatus = "loading the model list from " + string(provider) + "…"
+	ctx, cancel := context.WithCancel(context.Background())
+	m.modelCancel = cancel
+	return m, func() tea.Msg {
+		models, err := llm.ListRemoteModels(llm.Params{
+			Provider:      toLLMProvider(provider),
+			RemoteModel:   cfg.RemoteModel,
+			RemoteBaseURL: cfg.RemoteBaseURL,
+			APIKey:        cfg.APIKey(),
+			Proxy:         cfg.Proxy(),
+		})
+		if ctx.Err() != nil {
+			err = context.Canceled
+		}
+		return remoteModelsMsg{models: models, err: err}
+	}
+}
+
+// pickerConfig — провайдер и адрес из строк setup, а не из сессии: список
+// должен относиться к тому окну, которое пользователь видит.
+func (m tuiModel) pickerConfig() config.Config {
+	cfg := m.rf.cfg
+	if m.s != nil {
+		cfg = m.s.cfg
+	}
+	cfg.Provider = m.pickerProvider()
+	cfg.RemoteBaseURL = m.supEndpoint
+	cfg.RemoteModel = m.supRemote
+	if m.supKey != "" {
+		cfg.RemoteAPIKey = m.supKey
+	}
+	return cfg
+}
+
+// localPickerItems — локальные модели для строки setup: сначала скачанные
+// файлы, затем рекомендованные, которых ещё нет на диске. Без второй половины
+// пустая папка моделей оставляла единственный выход — набирать путь руками к
+// файлу, которого нет.
+func (m tuiModel) localPickerItems() []modelMenuItem {
+	d := model.New("")
+	infos, err := d.ListAllModels()
+	if err != nil {
+		infos = nil
+	}
+	cur := filepath.Base(firstNonEmpty(m.supLocal, m.localModelPath()))
+	items := make([]modelMenuItem, 0, len(infos)+len(model.RecommendedModels))
+	seen := make(map[string]bool, len(infos))
+	for _, inf := range infos {
+		var size int64 = -1
+		if fi, err := os.Stat(d.ModelPath(inf.Name)); err == nil {
+			size = fi.Size()
+		}
+		items = append(items, modelMenuItem{
+			name:      inf.Name,
+			installed: true,
+			sizeBytes: size,
+			isCurrent: inf.Name == cur,
+		})
+		seen[inf.Name] = true
+	}
+	for i := range model.RecommendedModels {
+		rec := model.RecommendedModels[i]
+		if seen[rec.Name] {
+			continue
+		}
+		items = append(items, modelMenuItem{
+			name:      rec.Name,
+			info:      &model.RecommendedModels[i],
+			sizeBytes: int64(rec.SizeMB) * 1024 * 1024,
+			isCurrent: rec.Name == cur,
+		})
+	}
+	return items
+}
+
+// anyLocalInstalled — в папке моделей есть хотя бы один .gguf. По нему
+// отличается «список для выбора» от «список на скачивание».
+func (m tuiModel) anyLocalInstalled() bool {
+	for _, it := range m.modelItems {
+		if it.installed && !it.remote {
+			return true
+		}
+	}
+	return false
+}
+
+// useSetupModel возвращает выбор в окно setup: движок пересобирает только
+// apply, поэтому меняется одна строка.
+func (m tuiModel) useSetupModel(name string) tuiModel {
+	if m.pickerLocal {
+		m.supLocal = model.New("").ModelPath(name)
+	} else {
+		m.supRemote = name
+	}
+	return m.backToSetup()
+}
+
+// backToSetup закрывает список и возвращает окно настройки с прежними
+// правками: Esc в списке — это «назад», а не «выйти из настройки».
+func (m tuiModel) backToSetup() tuiModel {
+	if m.modelCancel != nil {
+		m.modelCancel()
+		m.modelCancel = nil
+	}
+	m.state = tuiSetup
+	m.pickerSetup = false
+	m.pickerLocal = false
+	m.modelBusy = false
+	m.modelProgress = -1
+	m.modelStatus = ""
+	m.modelFilter = ""
+	m.modelItems = nil
+	m.supEditing = false
+	return m
 }
 
 // buildRemoteMenu превращает каталог провайдера в строки меню. Текущая
@@ -227,17 +395,12 @@ func (m tuiModel) visibleModelItems() []modelMenuItem {
 	return out
 }
 
-// modelItemNote собирает подпись справа от имени модели. У локальной это
-// размер файла и требуемая память, у удалённой — владелец из каталога.
-// modelItemNote СЃРѕР±РёСЂР°РµС‚ РїРѕРґРїРёСЃСЊ СЃРїСЂР°РІР° РѕС‚ РёРјРµРЅРё РјРѕРґРµР»Рё. Р”Р»СЏ СЃРєР°С‡Р°РЅРЅС‹С…
-// Р»РѕРєР°Р»СЊРЅС‹С… С„Р°Р№Р»РѕРІ РїРѕРєР°Р·С‹РІР°РµРј СЂР°Р·РјРµСЂ Рё С…РµС€ РёР· .sha256 (РµСЃР»Рё РµСЃС‚СЊ), РґР»СЏ
-// РєР°С‚Р°Р»РѕРіР° вЂ” Р·Р°РјРµС‚РєСѓ РїСЂРѕРІР°Р№РґРµСЂР°, РґР»СЏ СЂРµРєРѕРјРµРЅРґР°С†РёР№ вЂ” РїСЂРёРјРµСЂРЅС‹Р№ СЂР°Р·РјРµСЂ Рё RAM.
+// modelItemNote собирает подпись справа от имени модели: у скачанного файла —
+// размер и хеш из .sha256, у каталога — заметка провайдера, у рекомендации —
+// примерный размер, нужная память и то, что файла ещё нет на диске.
 func modelItemNote(it modelMenuItem) string {
 	if it.remote {
-		if it.note != "" {
-			return it.note
-		}
-		return "provider model"
+		return it.note
 	}
 	if it.installed {
 		size := humanSize(it.sizeBytes)
@@ -263,14 +426,14 @@ func modelItemNote(it modelMenuItem) string {
 		}
 	}
 	if size == "" {
-		size = "not installed"
+		return "not downloaded"
 	}
-	return size + ram
+	return size + ram + " — not downloaded"
 }
 
-// localModelHash С‡РёС‚Р°РµС‚ sidecar СЂСЏРґРѕРј СЃ РјРѕРґРµР»СЊСЋ Рё РІРѕР·РІСЂР°С‰Р°РµС‚ РєРѕСЂРѕС‚РєСѓСЋ РјРµС‚РєСѓ.
-// РџРѕР»РЅСѓСЋ РїСЂРѕРІРµСЂРєСѓ СЃРѕРґРµСЂР¶РёРјРѕРіРѕ РґРµР»Р°РµС‚ verify (F5): Р·РґРµСЃСЊ РІР°Р¶РЅР° РїРѕРґСЃРєР°Р·РєР°, Р° РЅРµ
-// С‡С‚РµРЅРёРµ РіРёРіР°Р±Р°Р№С‚РѕРІ РЅР° РєР°Р¶РґС‹Р№ РєР°РґСЂ.
+// localModelHash читает sidecar рядом с моделью и возвращает короткую метку.
+// Полную проверку содержимого делает verify (F5): здесь важна подсказка, а не
+// чтение гигабайтов на каждый кадр.
 func localModelHash(name string) string {
 	path := model.New("").ModelPath(name)
 	sum, err := model.ReadSHA256Sidecar(model.SHA256SidecarPath(path))
@@ -278,7 +441,7 @@ func localModelHash(name string) string {
 		return "no checksum"
 	}
 	if len(sum) > 12 {
-		sum = sum[:12] + "вЂ¦"
+		sum = sum[:12] + "…"
 	}
 	return "sha256:" + sum
 }
@@ -301,13 +464,20 @@ func (m tuiModel) menuWindow() (start, end int) {
 // клика.
 func (m tuiModel) menuRows() ([]string, int) {
 	title := "model menu"
+	source := "ctrl+o"
+	switch {
+	case m.pickerLocal:
+		title, source = "local gguf", "setup"
+	case m.pickerSetup:
+		title, source = "models on "+string(m.pickerProvider()), "setup"
+	}
 	items := m.visibleModelItems()
 
 	rows := make([]string, 0, len(items)+3)
 	// Строки меню обрезаются по ширине, а не переносятся: перенос занял бы
 	// две строки и сдвинул бы выделение с кликом на соседний пункт.
-	rows = append(rows, fitWidth(fmt.Sprintf("%s=== %s%s%s (ctrl+o) ===%s",
-		colorBold+colorCyan, title, colorReset, colorGray, colorReset), m.width))
+	rows = append(rows, fitWidth(fmt.Sprintf("%s=== %s%s%s (%s) ===%s",
+		colorBold+colorCyan, title, colorReset, colorGray, source, colorReset), m.width))
 
 	if m.modelFilter != "" {
 		rows = append(rows, fitWidth(fmt.Sprintf("%sfilter:%s %s",
@@ -326,21 +496,53 @@ func (m tuiModel) menuRows() ([]string, int) {
 			cur = " (current)"
 		}
 		note := modelItemNote(it)
-		rows = append(rows, fitWidth(fmt.Sprintf("%s%s%s%s %s%s%s",
-			style, marker, it.name, colorReset, colorGray, note+cur, colorReset), m.width))
+		line := fmt.Sprintf("%s%s%s%s", style, marker, it.name, colorReset)
+		if tail := strings.TrimSpace(note + cur); tail != "" {
+			line += " " + colorGray + tail + colorReset
+		}
+		rows = append(rows, fitWidth(line, m.width))
 	}
 	rows = append(rows, m.listFooter(start, end, len(items), menuMaxVisible)...)
+
+	// Состояние списка печатается всегда, когда оно есть: ошибка каталога и
+	// заметка «ещё ничего не скачано» бесполезны, если строка уходит в никуда.
+	if !m.modelBusy && m.modelStatus != "" {
+		rows = append(rows, fitWidth(m.modelStatus, m.width))
+	}
 
 	switch {
 	case m.modelBusy:
 		bar := progressBar(m.modelProgress)
 		rows = append(rows, fitWidth(fmt.Sprintf("%s%s%s %s%s", colorGray, bar, colorReset, m.modelStatus, colorReset), m.width))
-	case len(items) == 0 && m.modelStatus == "":
-		rows = append(rows, fitWidth(fmt.Sprintf("%snothing found%s", colorGray, colorReset), m.width))
+	case len(items) == 0:
+		// Пустой список — это либо ошибка загрузки (она уже на экране),
+		// либо честное «ничего не найдено», либо введённое вручную имя,
+		// которого в каталоге нет.
+		text := ""
+		switch {
+		case m.pickerSetup && !m.pickerLocal && strings.TrimSpace(m.modelFilter) != "":
+			text = "Enter uses \"" + strings.TrimSpace(m.modelFilter) + "\" as the model name"
+		case m.modelStatus == "":
+			text = "nothing found"
+		}
+		if text != "" {
+			rows = append(rows, fitWidth(fmt.Sprintf("%s%s%s", colorGray, text, colorReset), m.width))
+		}
 	default:
 		action := "load/download"
-		if m.remoteMenu() {
+		switch {
+		case m.pickerSetup && m.pickerLocal:
+			action = "use it (downloads a missing file)"
+		case m.pickerSetup:
+			action = "use it"
+		case m.remoteMenu():
 			action = "switch"
+		}
+		if m.pickerSetup {
+			rows = append(rows, fitWidth(fmt.Sprintf(
+				"%s↑/↓ pick, type to filter, %sEnter%s %s, %sEsc%s back to setup%s",
+				colorGray, colorYellow, colorReset, action, colorYellow, colorReset, colorReset), m.width))
+			break
 		}
 		hint := fmt.Sprintf("%s↑/↓ pick, type to filter, %sEnter%s %s, %sEsc%s close%s",
 			colorGray, colorYellow, colorReset, action, colorYellow, colorReset, colorReset)

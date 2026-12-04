@@ -7,6 +7,20 @@ and this project aims to follow [Conventional Commits](https://www.conventionalc
 
 ## [Unreleased]
 
+### Added
+- The setup window's `local gguf` row no longer dead-ends when nothing is downloaded: the picker lists the `.gguf` files in the models directory followed by the recommended models marked `not downloaded`, and `Enter` on one starts the download (progress bar in the same window, `Esc` cancels and keeps the list). The finished file fills the `local gguf` row and `apply` switches the engine to it, exactly like picking an installed file; `Ctrl+O` keeps offering the same download list for the local provider.
+- The setup window's model rows are pickers: `remote model` opens the chosen provider's own catalog (Ollama's installed models included, fetched from its `/models`), `local gguf` opens the downloaded `.gguf` files, `Enter` uses the highlighted one, and `Ctrl+E` still types a name by hand — a typed name the catalog lacks is accepted as is. Picking only fills the row: the engine is still rebuilt by `apply`.
+- The TUI states which provider a session will use before the first message: the resolved-provider notice (`provider=auto` picking a local GGUF, Ollama or Pollinations, and whether it runs anonymously) is written into the transcript instead of stderr, which the alt screen wiped, and the status line carries `key:none` next to `proxy:off` while the configured endpoint needs a key and has none — clicking it opens the setup window where the key is entered.
+- Pollinations works without an API key: when none is configured, `provider=pollinations` and the `auto` fallback use the anonymous `https://text.pollinations.ai/openai` endpoint (smaller catalog, `/models` included) instead of failing with 401; a key switches the endpoint back to `https://gen.pollinations.ai/v1` with the full catalog, and a base URL set by hand still wins over both. `dmsh doctor`, `/model`, the status line and the setup window show the endpoint the next request will really use.
+- `provider=auto` prefers a running Ollama over Pollinations: with no local GGUF, dmsh probes `http://127.0.0.1:11434/v1/models` once at session start and picks the server only when it answers with at least one model; the choice lands in the startup notice. A GGUF still wins, and a local GGUF whose load fails is still not replaced.
+
+### Fixed
+- `provider=auto` without a local GGUF and without `POLLINATIONS_API_KEY` no longer reports only "using Pollinations": the notice says the request goes out anonymously and how to get the full catalog.
+- The setup window no longer claims a key is required or calls an `apply` without one a warning: `api key` reads "not set — anonymous endpoint", the `401` warning and the yellow status appear only for an endpoint set by hand that really needs one.
+- The setup window no longer offers rows that do not apply to the chosen provider: `local gguf` with a remote provider, and `remote model` / `endpoint` / `api key` with a local GGUF, read "not used" / "not needed" and are not editable; a missing key is a separate warning row under the request route, and an `apply` that leaves Pollinations without a key is yellow, not green.
+- Switching provider no longer carries the previous provider's default model into the new one (`qwen2.5-coder` sent to Pollinations): the setup window and `dmsh config set provider …` drop it and fall back to the new provider's default.
+- The 401 hint names the in-app fix (`Ctrl+P` → setup → api key) instead of only the CLI ways.
+
 ## [0.7.0] - 2026-12-03
 
 ### Added

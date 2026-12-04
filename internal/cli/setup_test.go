@@ -155,7 +155,8 @@ func TestSetupPasteOutsideFieldIsIgnored(t *testing.T) {
 func TestSetupRemoteModelPaste(t *testing.T) {
 	m := newSetupTui()
 	m.supIdx = supRowRemote
-	m = press(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	// Enter на строке модели открывает список провайдера; свободный ввод — Ctrl+E.
+	m = press(m, tea.KeyPressMsg{Code: 'e', Mod: tea.ModCtrl})
 	mm, _ := m.Update(tea.PasteMsg{Content: "gemini-search"})
 	m = mm.(tuiModel)
 	if m.cursorPos != runeSliceLen("gemini-search") {
@@ -275,7 +276,7 @@ func TestSetupRejectsBadEndpoint(t *testing.T) {
 func TestSetupEditEscapeKeepsOldValue(t *testing.T) {
 	m := newSetupTui()
 	m.supIdx = supRowRemote
-	m = press(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	m = press(m, tea.KeyPressMsg{Code: 'e', Mod: tea.ModCtrl})
 	m = press(m, tea.KeyPressMsg{Text: "x", Code: 'x'})
 	m = press(m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if m.supEditing {

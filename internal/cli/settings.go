@@ -111,6 +111,15 @@ func (m tuiModel) sessionProxy() netproxy.Settings {
 	return m.rf.cfg.Proxy()
 }
 
+// endpointKey — ключ, с которым реально работают запросы: настройки proxy
+// и адрес описывают именно их, а не несохранённую правку.
+func (m tuiModel) endpointKey() string {
+	if m.s != nil {
+		return m.s.cfg.APIKey()
+	}
+	return m.rf.cfg.APIKey()
+}
+
 // endpoint — адрес, в который уйдёт удалённый запрос. Пустое поле значит
 // «дефолт провайдера», поэтому его подставляет провайдер, а не конфиг.
 func (m tuiModel) endpoint() string {
@@ -118,7 +127,7 @@ func (m tuiModel) endpoint() string {
 	if m.s != nil && m.s.provider != "" {
 		provider = m.s.provider
 	}
-	return remoteEndpoint(provider, m.setEndpoint)
+	return remoteEndpoint(provider, m.setEndpoint, m.endpointKey())
 }
 
 // editedPort читает порт из строки ввода. Пустая строка — «порт не задан».

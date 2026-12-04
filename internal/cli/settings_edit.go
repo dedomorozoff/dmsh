@@ -344,7 +344,7 @@ func proxyRouteLabel(via string) string {
 // же список открывается через Ctrl+P, а в пайпе остаётся только текст.
 func showSettings(out io.Writer, s *session) {
 	p := s.cfg.Proxy()
-	endpoint := remoteEndpoint(s.provider, s.cfg.RemoteBaseURL)
+	endpoint := remoteEndpoint(s.provider, s.cfg.RemoteBaseURL, s.cfg.APIKey())
 	fmt.Fprintf(out, "\n%s%s=== settings ===%s\n", bold, cyan, reset)
 	fmt.Fprintf(out, "  %sProxy mode:%s  %s — %s\n", bold, reset, p.Mode, p.Describe())
 	fmt.Fprintf(out, "  %sProtocol:%s   %s\n", bold, reset, orPlaceholder(p.Proto, netproxy.ProtoHTTP))

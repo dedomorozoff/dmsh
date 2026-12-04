@@ -98,7 +98,7 @@ func modelInfoLines(s *session, provider config.Provider, modelPath string) []st
 		lines = append(lines,
 			fmt.Sprintf("  %sIn use:%s  %s", bold, reset,
 				firstNonEmpty(s.cfg.RemoteModel, config.DefaultModelFor(provider))),
-			fmt.Sprintf("  %sEndpoint:%s %s", gray, reset, remoteEndpoint(provider, s.cfg.RemoteBaseURL)),
+			fmt.Sprintf("  %sEndpoint:%s %s", gray, reset, remoteEndpoint(provider, s.cfg.RemoteBaseURL, s.cfg.APIKey())),
 		)
 		if provider == config.ProviderPollinations {
 			lines = append(lines, fmt.Sprintf("  %sSearch:%s   %s", bold, reset,
@@ -168,8 +168,8 @@ func showModels(out io.Writer, s *session) {
 
 // showsRemoteProvider решает, показывать ли удалённую часть /model. Провайдер
 // auto после resolveProvider уже заменён на конкретный, но в конфиге он
-// остаётся: «auto» значит «локальная модель, иначе удалённая», а не
-// «удалённая».
+// остаётся: «auto» значит «локальная модель, иначе запущенный Ollama, иначе
+// удалённая», а не «удалённая».
 func showsRemoteProvider(provider config.Provider, modelPath string) bool {
 	switch provider {
 	case config.ProviderLocal:
@@ -184,15 +184,17 @@ func showsRemoteProvider(provider config.Provider, modelPath string) bool {
 // remoteEndpoint подставляет адрес провайдера, если он не задан. Для
 // локального GGUF адреса нет — там показывается адрес удалённого по
 // умолчанию: настройки прокси и endpoint всё равно относятся к сетевым
-// запросам, а не к локальной модели.
-func remoteEndpoint(provider config.Provider, base string) string {
+// запросам, а не к локальной модели. Ключ важен только для Pollinations: без
+// него запросы идут на анонимный хост, и показывать адрес с ключом было бы
+// неправдой.
+func remoteEndpoint(provider config.Provider, base, key string) string {
 	if s := strings.TrimSpace(base); s != "" {
 		return redact.URL(s)
 	}
 	if provider == config.ProviderOllama {
 		return llm.DefaultOllamaBaseURL
 	}
-	return llm.DefaultPollinationsBaseURL
+	return redact.URL(llm.PollinationsBase(llm.Params{APIKey: key}))
 }
 
 func toolsLabel(enabled bool) string {
@@ -214,6 +216,11 @@ func apiKeyLabel(provider config.Provider, cfg config.Config) string {
 	case "config":
 		return "api key from config.json"
 	default:
+		// 「no api key」 у Pollinations означает анонимную очередь, а не
+		// поломку: важно не заставить пользователя искать ошибку.
+		if provider == config.ProviderPollinations && !keyRequired(cfg, provider) {
+			return "no api key (anonymous endpoint)"
+		}
 		return "no api key"
 	}
 }

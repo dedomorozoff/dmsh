@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/dedomorozoff/dmsh/internal/config"
+	"github.com/dedomorozoff/dmsh/internal/llm"
 )
 
 // statusDirLabel — текущая папка в квадратных скобках в начале статусной
@@ -23,11 +24,11 @@ func (m tuiModel) statusSegments() (left, right []statusSegment) {
 	return m.leftSegments(), m.hintSegments()
 }
 
-// leftSegments — состояние сессии: каталог, режим, модель, прокси.
+// leftSegments — состояние сессии: каталог, режим, модель, прокси и ключ.
 // Кликабельные подписи не содержат отступов и значков: прямоугольник клика
 // обязан совпадать с текстом, иначе мышь уедет на соседнюю подпись.
 func (m tuiModel) leftSegments() []statusSegment {
-	return []statusSegment{
+	segs := []statusSegment{
 		{text: colorGray + statusDirLabel() + colorReset, act: clickOpenDir},
 		{text: "  "},
 		{text: m.modeColor() + "mode:" + m.modeLabel + colorReset, act: clickOpenModeMenu},
@@ -37,6 +38,64 @@ func (m tuiModel) leftSegments() []statusSegment {
 		{text: m.proxyDot()},
 		{text: colorGray + m.proxyLabel() + colorReset, act: clickOpenSettings},
 	}
+	// Ключ показывается только когда его не хватает: постоянная подпись «set»
+	// занимала бы место в строке, которая и без того теряет подсказки на узком
+	// терминале, а «адрес без ключа ответит 401» нужно видеть до запроса.
+	if m.missingKey() {
+		segs = append(segs, statusSegment{text: "  "}, m.keySegment())
+	}
+	return segs
+}
+
+// needsAPIKey сообщает, что провайдер умеет пользоваться ключом: у Ollama его
+// не принимают, локальному GGUF он не нужен вовсе. Обязательным он при этом
+// не становится — см. keyRequired.
+func needsAPIKey(p config.Provider) bool {
+	return p == config.ProviderPollinations
+}
+
+// missingKey — провайдер сессии не сможет аутентифицироваться. Смотрится
+// конфиг сессии, а не окно setup: строка состояния говорит о следующем
+// запросе, а не о несохранённой правке.
+func (m tuiModel) missingKey() bool {
+	cfg := m.rf.cfg
+	if m.s != nil {
+		cfg = m.s.cfg
+	}
+	return keyRequired(cfg, currentProvider(m.s, m.rf.cfg.Provider))
+}
+
+// keyRequired — провайдер ответит только с ключом. У Pollinations ключ
+// необязателен: без него запрос уходит на анонимный endpoint. «Не хватает»
+// значит только одно: адрес задан руками на хост, который ключ требует, и
+// тогда запрос упадёт с 401.
+func keyRequired(cfg config.Config, provider config.Provider) bool {
+	if !needsAPIKey(provider) || cfg.APIKey() != "" {
+		return false
+	}
+	base := strings.TrimSpace(cfg.RemoteBaseURL)
+	return base != "" && base != llm.AnonymousPollinationsBaseURL
+}
+
+// keySegment — «key:none» рядом с proxy:off: заданный вручную адрес без ключа
+// получит 401, и это видно до ошибки, а не после неё. Клик открывает setup —
+// там же, где ключ и задаётся.
+func (m tuiModel) keySegment() statusSegment {
+	return statusSegment{text: colorGray + "key:" + colorReset + colorRed + "none" + colorReset, act: clickOpenSetup}
+}
+
+// startupNotice переносит предупреждение о провайдере в транскрипт. В stderr
+// оно печатается до входа в alt screen и первым же кадром стирается — то есть
+// до этой строки пользователь не видел его вовсе.
+func (m tuiModel) startupNotice() []string {
+	if m.s == nil || strings.TrimSpace(m.s.notice) == "" {
+		return nil
+	}
+	lines := []string{colorYellow + "[dmsh] " + redactOutput(m.s.cfg, m.s.notice) + colorReset}
+	if m.missingKey() {
+		lines = append(lines, colorYellow+"       fix: Ctrl+P → setup — provider, model and api key in one place"+colorReset)
+	}
+	return lines
 }
 
 // modeColor matches the chip text to the mode, so the current state is
