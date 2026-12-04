@@ -7,7 +7,7 @@ and this project aims to follow [Conventional Commits](https://www.conventionalc
 
 ## [Unreleased]
 
-## [0.8.0] - 2026-12-04
+## [0.7.1] - 2026-12-04
 
 ### Added
 - The setup window's `local gguf` row no longer dead-ends when nothing is downloaded: the picker lists the `.gguf` files in the models directory followed by the recommended models marked `not downloaded`, and `Enter` on one starts the download (progress bar in the same window, `Esc` cancels and keeps the list). The finished file fills the `local gguf` row and `apply` switches the engine to it, exactly like picking an installed file; `Ctrl+O` keeps offering the same download list for the local provider.
