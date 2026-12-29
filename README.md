@@ -1,5 +1,10 @@
 # dmsh — Direct Model Shell
 
+![GitHub Release](https://img.shields.io/github/v/release/dedomorozoff/dmsh)
+[![Go Version](https://img.shields.io/github/go-mod/go-version/dedomorozoff/dmsh)](https://github.com/dedomorozoff/dmsh)
+[![License](https://img.shields.io/github/license/dedomorozoff/dmsh)](https://github.com/dedomorozoff/dmsh/blob/main/LICENSE)
+[![Last Commit](https://img.shields.io/github/last-commit/dedomorozoff/dmsh)](https://github.com/dedomorozoff/dmsh)
+![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/dedomorozoff/dmsh/total)
 `dmsh` is a shell where you talk to your system in natural language.
 A local LLM (GGUF via `llama.cpp`) is embedded directly into the binary
 through CGO — no HTTP server, no external processes, no cloud.
