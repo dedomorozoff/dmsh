@@ -628,7 +628,3 @@ internal/netproxy/      one proxy setting for every outgoing request
 third_party/llama.cpp/  pinned llama.cpp submodule
 ```
 
-## Status
-
-Early beta. Safety gate errs on the side of blocking; review commands in
-Help mode if you don't trust auto-execution yet.
